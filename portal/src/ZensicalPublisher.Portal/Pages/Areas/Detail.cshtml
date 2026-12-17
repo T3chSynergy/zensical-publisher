@@ -1,0 +1,152 @@
+@page "/bereich/{id:long}"
+@model ZensicalPublisher.Portal.Pages.Areas.DetailModel
+@{
+    ViewData["Title"] = Model.Area.Name;
+    var a = Model.Area;
+}
+<p class="crumbs"><a asp-page="/Index">Bereiche</a> /</p>
+<h1>@a.Name @if (!a.Enabled) { <span class="badge">ausgeschaltet</span> }</h1>
+@if (!string.IsNullOrEmpty(a.Description)) { <p>@a.Description</p> }
+
+<dl class="facts">
+    <dt>Quellordner</dt><dd><code>@a.Path</code></dd>
+    <dt>Modus</dt><dd>@(a.IsSubfolders ? "Jeder Unterordner wird eine eigene Website" : "Der Ordner wird eine Website")</dd>
+    <dt>Lesegruppen</dt><dd>@(a.ReadGroups.Count == 0 ? "alle angemeldeten Benutzer" : string.Join(", ", a.ReadGroups))</dd>
+    <dt>Bearbeiter</dt><dd>@string.Join(", ", a.EditGroups) @if (Model.IsAdmin) { <text>· </text><a asp-page="/Admin/Edit" asp-route-id="@a.Id">Einstellungen des Bereichs</a> }</dd>
+</dl>
+
+<section>
+    <h2>Veröffentlichen</h2>
+    <form method="post" asp-page-handler="Run" class="inline">
+        <button type="submit" @(a.Enabled ? "" : "disabled")>Jetzt veröffentlichen</button>
+    </form>
+    <form method="post" asp-page-handler="Preview" class="inline">
+        <button type="submit" class="secondary" @(a.Enabled ? "" : "disabled")>Vorschau bauen</button>
+    </form>
+    <p class="small">Die Vorschau zeigt den aktuellen Stand der Quelle, ohne ihn zu veröffentlichen. Sehen können sie nur die Bearbeiter.</p>
+    @if (Model.Jobs.FirstOrDefault() is { } job)
+    {
+        <p>Letzter Auftrag (@JobKinds.Label(job.Kind)@(job.Site is null ? "" : $", {job.Site}")@(job.Trigger == JobTriggers.Scheduled ? ", Zeitplan" : "")):
+            <span class="status j-@job.Status">@JobStatuses.Label(job.Status)</span>,
+            angefordert @Fmt.Time(job.RequestedAt) von @job.RequestedBy
+            @if (job.Status is JobStatuses.Queued or JobStatuses.Running)
+            {
+                <form method="post" asp-page-handler="Cancel" asp-route-jobId="@job.Id" class="inline">
+                    <button type="submit" class="secondary">Abbrechen</button>
+                </form>
+            }
+            @if (job.Status == JobStatuses.Cancelling) { <br /><span class="small">Abbruch angefordert von @job.CancelRequestedBy um @Fmt.Time(job.CancelRequestedAt). Der Lauf endet vor der nächsten Website.</span> }
+            @if (job.Message is not null) { <br /><span class="small pre">@(JobStatuses.IsActive(job.Status) ? "Stand: " : "")@job.Message</span> }</p>
+    }
+    <h3>Zeitpläne</h3>
+    @if (Model.Schedules.Count == 0)
+    {
+        <p class="small">Kein eigener Zeitplan. Der Bereich wird mit dem Zeitplan für alle Websites veröffentlicht.</p>
+    }
+    else
+    {
+        <ul>
+        @foreach (var s in Model.Schedules)
+        {
+            <li>@Schedules.DescribeDays(s.Weekdays) um @s.Time Uhr @if (!s.Enabled) { <span class="badge">aus</span> }</li>
+        }
+        </ul>
+    }
+    @if (Model.IsAdmin) { <p class="small"><a asp-page="/Admin/Schedules">Zeitpläne verwalten</a></p> }
+</section>
+
+<section>
+    <h2>Websites</h2>
+    @if (Model.Sites.Count == 0)
+    {
+        <p>Noch keine Website veröffentlicht.</p>
+    }
+    else
+    {
+        <table>
+            <thead><tr><th>Website</th><th>Letzter Lauf</th><th>Online</th><th>Frühere Version</th></tr></thead>
+            <tbody>
+            @foreach (var s in Model.Sites)
+            {
+                <tr>
+                    <td>
+                        @if (Model.SiteLink(s.Slug) is { } link) { <a href="@link" target="_blank" rel="noopener">@(s.Last?.Name ?? s.Slug)</a> } else { @(s.Last?.Name ?? s.Slug) }
+                        <span class="small"><code>@s.Slug</code></span>
+                        @if (Model.PreviewLink(s.Slug) is { } preview) { <br /><a class="small" href="@preview" target="_blank" rel="noopener">Vorschau</a> }
+                        @if (a.IsSubfolders)
+                        {
+                            <form method="post" asp-page-handler="Preview" asp-route-site="@s.Slug" class="inline">
+                                <button type="submit" class="secondary small">Vorschau nur dieser Website</button>
+                            </form>
+                        }
+                    </td>
+                    <td>@if (s.Last is { } last) { <span class="status s-@RunStatuses.Css(last.Status)">@last.Status</span> <span class="small">@Fmt.Time(last.StartedAt)</span> }</td>
+                    <td>@if (s.Live is { } live) { <code>@live.Id</code> } else { <span class="small">–</span> }</td>
+                    <td>
+                        @if (s.Archived.Any())
+                        {
+                            <form method="post" asp-page-handler="Rollback" asp-route-site="@s.Slug" class="inline"
+                                  onsubmit="return confirm('Website auf die gewählte Version zurückschalten?')">
+                                <select name="release" aria-label="Version von @s.Slug">
+                                    @foreach (var r in s.Archived) { <option value="@r.Id">@r.Id</option> }
+                                </select>
+                                <button type="submit" class="secondary">Zurückschalten</button>
+                            </form>
+                        }
+                        else { <span class="small">keine</span> }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        <p class="small">Zurückschalten macht eine frühere Version wieder sichtbar, mit den heutigen Lesegruppen. Sie bleibt online, bis sich die Quelle ändert; dann veröffentlicht der nächste Lauf wieder den aktuellen Stand.</p>
+    }
+</section>
+
+<section>
+    <h2>Verlauf</h2>
+    @if (Model.History.Count == 0) { <p>Noch kein Lauf.</p> }
+    else
+    {
+        <table>
+            <thead><tr><th>Zeit</th><th>Art</th><th>Website</th><th>Ergebnis</th><th>Seiten</th><th>Hinweise</th></tr></thead>
+            <tbody>
+            @foreach (var h in Model.History)
+            {
+                <tr>
+                    <td>@Fmt.Time(h.StartedAt)<br /><span class="small">@RunStatuses.Trigger(h.Trigger)</span></td>
+                    <td>@JobKinds.Label(h.Kind)</td>
+                    <td><code>@h.Slug</code></td>
+                    <td><span class="status s-@RunStatuses.Css(h.Status)">@h.Status</span></td>
+                    <td>+@h.Added ~@h.Changed −@h.Removed</td>
+                    <td class="small">
+                        @h.Message
+                        @if (h.Warnings.Count > 0)
+                        {
+                            <details><summary>@h.Warnings.Count Warnung(en)</summary><ul>@foreach (var w in h.Warnings) { <li>@w</li> }</ul></details>
+                        }
+                        @if (Model.IsAdmin) { <a asp-page="/Admin/Run" asp-route-id="@h.RunId">Lauf</a> }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+</section>
+
+<section>
+    <h2>Änderungen</h2>
+    @if (Model.Audit.Count == 0) { <p>Noch keine Änderungen.</p> }
+    else
+    {
+        <table>
+            <thead><tr><th>Zeit</th><th>Wer</th><th>Was</th><th>Details</th></tr></thead>
+            <tbody>
+            @foreach (var e in Model.Audit)
+            {
+                <tr><td>@Fmt.Time(e.At)</td><td>@e.User</td><td>@AuditLabels.Label(e.Action)</td><td><partial name="_AuditDetails" model="e.Details" /></td></tr>
+            }
+            </tbody>
+        </table>
+    }
+</section>

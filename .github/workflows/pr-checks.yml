@@ -102,6 +102,40 @@ jobs:
             python scripts/check_neutral.py
           fi
 
+
+  dotnet:
+    name: Portal (.NET, Tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: .NET einrichten
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Bauen (Warnungen sind Fehler)
+        run: dotnet build portal/ZensicalPublisher.Portal.slnx -c Release
+
+      - name: Tests
+        run: dotnet test portal/ZensicalPublisher.Portal.slnx -c Release --no-build
+
+      - name: Formatierung (dotnet format)
+        run: dotnet format portal/ZensicalPublisher.Portal.slnx --verify-no-changes --no-restore
+
+      - name: Veröffentlichen
+        run: dotnet publish portal/src/ZensicalPublisher.Portal -c Release -o "$RUNNER_TEMP/zensical-portal"
+
+      - name: Artefakt "zensical-portal" (für die Installation im IIS)
+        uses: actions/upload-artifact@v5
+        with:
+          name: zensical-portal
+          path: ${{ runner.temp }}/zensical-portal
+          retention-days: 14
   windows:
     name: Windows (Skripte & Tests)
     runs-on: windows-latest

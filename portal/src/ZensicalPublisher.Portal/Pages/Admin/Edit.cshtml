@@ -1,0 +1,120 @@
+@page "/admin/bereich/{id:long?}"
+@model ZensicalPublisher.Portal.Pages.Admin.EditModel
+@{
+    ViewData["Title"] = Model.Id is null ? "Neuer Bereich" : $"Bereich {Model.Form.Name}";
+    var f = Model.Form;
+}
+<p class="crumbs"><a asp-page="/Index">Bereiche</a> / @if (Model.Id is not null) { <a asp-page="/Areas/Detail" asp-route-id="@Model.Id">@(string.IsNullOrWhiteSpace(f.Name) ? "Bereich" : f.Name)</a> <text>/</text> }</p>
+<h1>@(Model.Id is null ? "Neuer Bereich" : "Einstellungen des Bereichs")</h1>
+<partial name="_ErrorSummary" model="new ErrorSummary(Model.Errors)" />
+
+<form method="post">
+@if (Model.MoveWarning is not null)
+{
+    <section class="danger attention" id="bestaetigen" role="alert">
+        <h2>Noch nicht gespeichert: bitte bestätigen</h2>
+        <p>@Model.MoveWarning</p>
+        <label class="check"><input type="checkbox" asp-for="Form.ConfirmMove" required /> Verstanden, trotzdem speichern</label>
+        <p class="small">Danach unten auf „Speichern“ klicken.</p>
+    </section>
+}
+<section>
+    <h2>Website</h2>
+    <label asp-for="Form.Name">Titel der Website</label>
+    <input asp-for="Form.Name" placeholder="Technik – {subfolder}" />
+    <p class="small">Im Modus „Unterordner“ steht <code>{subfolder}</code> für den Namen des Unterordners.</p>
+    @foreach (var e in Model.ErrorsFor("Name")) { <p class="field-error">@e</p> }
+
+    <label asp-for="Form.Path">Quellordner (UNC-Pfad)</label>
+    <input asp-for="Form.Path" placeholder="\\fs01\Wissen\Technik" />
+    @foreach (var e in Model.ErrorsFor("Path")) { <p class="field-error">@e</p> }
+
+    <fieldset>
+        <legend>Modus</legend>
+        <label class="check"><input type="radio" asp-for="Form.Mode" value="folder" /> Einzelordner: der Ordner wird eine Website</label>
+        <label class="check"><input type="radio" asp-for="Form.Mode" value="subfolders" /> Unterordner: jeder Unterordner der 1. Ebene wird eine eigene Website</label>
+    </fieldset>
+    @foreach (var e in Model.ErrorsFor("Mode")) { <p class="field-error">@e</p> }
+
+    <label asp-for="Form.Slug">Ordnername in der Adresse (Kleinbuchstaben, Ziffern, „-“)</label>
+    <input asp-for="Form.Slug" placeholder="vertrieb · technik-{subfolder}" />
+    <p class="small">Die Website ist dann unter <code>…/ordnername/</code> erreichbar. Im Modus „Unterordner“ optional, Vorgabe ist der Name des Unterordners.</p>
+    @foreach (var e in Model.ErrorsFor("Slug")) { <p class="field-error">@e</p> }
+
+    <label asp-for="Form.Description">Beschreibung (optional)</label>
+    <textarea asp-for="Form.Description" rows="2"></textarea>
+
+    <label class="check"><input type="checkbox" asp-for="Form.Enabled" /> Bereich eingeschaltet</label>
+    <p class="small">Ausgeschaltet: Der Publisher baut den Bereich nicht mehr; die zuletzt veröffentlichte Website bleibt online.</p>
+</section>
+
+<section>
+    <h2>Gruppen</h2>
+    <div class="cols">
+        <div>
+            <label asp-for="Form.ReadGroups">Lesegruppen: Windows-Gruppen, die die Website lesen dürfen (eine je Zeile)</label>
+            <textarea asp-for="Form.ReadGroups" rows="4" placeholder="FIRMA\Wissen-Vertrieb-Lesen"></textarea>
+            <p class="small">Leer = alle angemeldeten Benutzer.</p>
+            @foreach (var e in Model.ErrorsFor("ReadGroups")) { <p class="field-error">@e</p> }
+        </div>
+        <div>
+            <label asp-for="Form.EditGroups">Bearbeiter: Windows-Gruppen, die den Bereich im Portal veröffentlichen und die Vorschau sehen (eine je Zeile)</label>
+            <textarea asp-for="Form.EditGroups" rows="4" placeholder="FIRMA\Wissen-Vertrieb-Bearbeiten"></textarea>
+            @foreach (var e in Model.ErrorsFor("EditGroups")) { <p class="field-error">@e</p> }
+        </div>
+    </div>
+</section>
+
+<section>
+    <h2>Inhalt</h2>
+    <label asp-for="Form.Exclude">Nur Modus „Unterordner“: Unterordner, die keine Website werden (Platzhalter * und ? erlaubt)</label>
+    <textarea asp-for="Form.Exclude" rows="3" placeholder="_Archiv"></textarea>
+    @foreach (var e in Model.ErrorsFor("Exclude")) { <p class="field-error">@e</p> }
+    <label class="check"><input type="checkbox" asp-for="Form.UseDefaultIgnore" /> Ausschlussliste: Vorgabe aus config.yaml</label>
+    <textarea asp-for="Form.Ignore" rows="4" placeholder="_Entwurf*"></textarea>
+    <p class="small">Datei- und Ordnernamen, die nicht veröffentlicht werden (* und ? erlaubt).</p>
+    @foreach (var e in Model.ErrorsFor("Ignore")) { <p class="field-error">@e</p> }
+</section>
+
+<section>
+    <h2>Prüfungen</h2>
+    <p class="small">Leer = Vorgabe aus config.yaml.</p>
+    <div class="cols three">
+        <div>
+            <label asp-for="Form.Strict">Warnungen (tote Links, fehlende Bilder)</label>
+            <select asp-for="Form.Strict">
+                <option value="">Vorgabe</option>
+                <option value="false">nur melden</option>
+                <option value="true">verhindern die Veröffentlichung</option>
+            </select>
+        </div>
+        <div>
+            <label asp-for="Form.MaxDeleteRatio">Löschschutz: höchstens so viele Seiten entfernen</label>
+            <input asp-for="Form.MaxDeleteRatio" placeholder="30 %" />
+            @foreach (var e in Model.ErrorsFor("MaxDeleteRatio")) { <p class="field-error">@e</p> }
+        </div>
+        <div>
+            <label asp-for="Form.DeleteGuardMinFiles">… sofern mindestens so viele Seiten wegfallen</label>
+            <input asp-for="Form.DeleteGuardMinFiles" type="number" min="0" placeholder="10" />
+            @foreach (var e in Model.ErrorsFor("DeleteGuardMinFiles")) { <p class="field-error">@e</p> }
+        </div>
+    </div>
+</section>
+
+<div class="actions">
+    <button type="submit">Speichern</button>
+    @if (Model.Id is not null) { <a asp-page="/Areas/Detail" asp-route-id="@Model.Id">Abbrechen</a> } else { <a asp-page="/Index">Abbrechen</a> }
+    @if (Model.MoveWarning is not null) { <p class="hint"><a href="#bestaetigen">Adresse ändert sich: oben bestätigen</a></p> }
+</div>
+</form>
+
+@if (Model.Id is not null)
+{
+    <section class="danger">
+        <h2>Bereich löschen</h2>
+        <p>Die Websites bleiben online, bis ein Admin sie auf dem Webserver entfernt. Aufträge und Zeitpläne des Bereichs werden gelöscht, der Verlauf bleibt.</p>
+        <form method="post" asp-page-handler="Delete" asp-route-id="@Model.Id" onsubmit="return confirm('Bereich wirklich löschen?')">
+            <button type="submit" class="danger">Bereich löschen</button>
+        </form>
+    </section>
+}

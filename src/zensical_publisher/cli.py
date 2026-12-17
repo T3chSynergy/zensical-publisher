@@ -86,9 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--wait",
         type=float,
-        default=3600.0,
-        metavar="SEK",
-        help="mit --queued: so lange auf einen laufenden Lauf warten (Vorgabe: 3600)",
+        default=60.0,
+        metavar="MINUTEN",
+        help="mit --queued: so lange auf einen laufenden Lauf warten (Vorgabe: 60)",
     )
     run.add_argument(
         "--allow-mass-delete",
@@ -313,7 +313,7 @@ def dispatch(config: Config, args: argparse.Namespace, out: TextIO, alerter: Ale
     if args.command == "run" and args.queued:
         if args.site:
             raise ConfigError("--queued und --site schließen sich aus")
-        return cmd_queued(config, args.wait, out, alerter)
+        return cmd_queued(config, args.wait * 60, out, alerter)
     options = Options(
         dry_run=args.command == "plan",
         preview=args.command == "preview",

@@ -1,0 +1,36 @@
+@page "/admin/verlauf/{id:long}"
+@model ZensicalPublisher.Portal.Pages.Admin.RunModel
+@{
+    var r = Model.Run!;
+    ViewData["Title"] = $"Lauf {r.Id}";
+}
+<p class="crumbs"><a asp-page="/Admin/Runs">Verlauf</a> /</p>
+<h1>@JobKinds.Label(r.Kind) vom @Fmt.Time(r.StartedAt)</h1>
+<dl class="facts">
+    <dt>Auslöser</dt><dd>@RunStatuses.Trigger(r.Trigger)@(r.Selection is null ? "" : $", nur {r.Selection}")</dd>
+    <dt>Ende</dt><dd>@Fmt.Time(r.FinishedAt)</dd>
+    <dt>Ergebnis</dt><dd>@RunStatuses.Result(r.ExitCode)</dd>
+</dl>
+<pre>@r.Summary</pre>
+@if (Model.Sites.Count > 0)
+{
+    <table>
+        <thead><tr><th>Website</th><th>Ergebnis</th><th>Seiten</th><th>Meldung</th></tr></thead>
+        <tbody>
+        @foreach (var s in Model.Sites)
+        {
+            <tr>
+                <td>@s.Name <span class="small"><code>@s.Slug</code></span></td>
+                <td><span class="status s-@RunStatuses.Css(s.Status)">@s.Status</span></td>
+                <td>+@s.Added ~@s.Changed −@s.Removed</td>
+                <td class="small"><span class="pre">@s.Message</span>
+                    @if (s.Warnings.Count > 0)
+                    {
+                        <details><summary>@s.Warnings.Count Warnung(en)</summary><ul>@foreach (var w in s.Warnings) { <li>@w</li> }</ul></details>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

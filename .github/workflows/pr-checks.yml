@@ -192,7 +192,7 @@ jobs:
     # Test-ZpIisSite.ps1 per HTTP, dass die erzeugten web.config-Dateien greifen.
     name: Windows (Probe-Installation mit IIS)
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults:
       run:
         # Wie auf dem Server: Windows PowerShell 5.1
@@ -317,6 +317,194 @@ jobs:
           # Website ohne Lesegruppen: alle angemeldeten Benutzer
           & ./deploy/windows/Test-ZpIisSite.ps1 -BaseUrl $base -Slug offen -AllowedCredential $andere
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: .NET einrichten (Portal)
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: .NET Hosting Bundle installieren
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          # IIS ist schon da (Install-ZpIisSite.ps1); sonst trägt das Bundle das ASP.NET Core Module nicht ein
+          Install-WindowsFeature 'Web-AppInit', 'Web-Mgmt-Console' | Format-Table
+          $meta = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json'
+          $file = $meta.releases[0].'aspnetcore-runtime'.files | Where-Object name -eq 'dotnet-hosting-win.exe'
+          $exe = Join-Path $env:RUNNER_TEMP 'dotnet-hosting-win.exe'
+          Invoke-WebRequest $file.url -OutFile $exe -UseBasicParsing
+          $hash = (Get-FileHash $exe -Algorithm SHA512).Hash
+          if ($hash -ne $file.hash) { throw "Prüfsumme des Hosting Bundles stimmt nicht ($hash)." }
+          $p = Start-Process $exe -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "Hosting Bundle: Exit-Code $($p.ExitCode)" }
+          & net.exe stop was /y | Out-Null
+          & net.exe start w3svc | Out-Null
+          Write-Host "Hosting Bundle $($meta.releases[0].'aspnetcore-runtime'.version) installiert."
+
+      - name: Install-ZpPortal.ps1 (Anwendung in vorhandener Website)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $publish = Join-Path $env:RUNNER_TEMP 'zensical-portal'
+          & dotnet publish portal/src/ZensicalPublisher.Portal -c Release -o $publish
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish: Exit-Code $LASTEXITCODE" }
+
+          # Vorhandene Website wie die der anderen Portale: eigener App-Pool, anonyme
+          # Startseite, Kerberos mit dem Konto des App-Pools (useAppPoolCredentials)
+          Import-Module WebAdministration
+          $bestand = Join-Path $env:RUNNER_TEMP 'portale'
+          New-Item -ItemType Directory -Path $bestand -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $bestand 'index.html') -Value 'Bestand'
+          New-Website -Name 'Portale' -PhysicalPath $bestand -ApplicationPool 'DefaultAppPool' -Port 8099 | Out-Null
+          $auth = 'system.webServer/security/authentication/windowsAuthentication'
+          Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location 'Portale' -Filter $auth `
+            -Name useAppPoolCredentials -Value $true
+
+          # Admin-Gruppe: Administratoren. Eine neue lokale Gruppe taugt hier nicht, weil
+          # NTLM am eigenen Rechner das vorhandene Token des Runners verwendet.
+          $pw = ConvertTo-SecureString $env:SVC_PASSWORD -AsPlainText -Force
+          $cred = New-Object Management.Automation.PSCredential ".\$env:SVC_USER", $pw
+          & ./deploy/windows/Install-ZpPortal.ps1 -ServiceAccount ".\$env:SVC_USER" -Credential $cred `
+            -PortalPath $publish -SiteName 'Portale' -HostName localhost -AdminGroups 'BUILTIN\Administrators' `
+            -DefaultDomain $env:COMPUTERNAME -SiteUrl "http://localhost:$env:WEB_PORT"
+          # Zweiter Aufruf (Update): Einstellungen bleiben, nichts wird doppelt angelegt
+          & ./deploy/windows/Install-ZpPortal.ps1 -ServiceAccount ".\$env:SVC_USER" -Credential $cred `
+            -PortalPath $publish -SiteName 'Portale' -HostName localhost
+
+          # Die Website bleibt wie sie war
+          $bindings = @(Get-WebBinding -Name 'Portale' | ForEach-Object { $_.bindingInformation })
+          if ($bindings -join ',' -ne '*:8099:') { throw "Bindungen der Site geändert: $($bindings -join ',')" }
+          $root = Invoke-WebRequest 'http://localhost:8099/' -UseBasicParsing
+          if ($root.Content.Trim() -ne 'Bestand') { throw 'Startseite der Site geändert.' }
+
+          # Wegen useAppPoolCredentials der Site meldet sich das Portal nur per NTLM an
+          $app = 'Portale/wissen-portal'
+          $providers = @(Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $app `
+              -Filter "$auth/providers" -Name Collection | ForEach-Object { $_.value })
+          if ($providers -join ',' -ne 'NTLM') { throw "Anbieter des Portals: $($providers -join ',')" }
+
+          # App-Pool: Dienstkonto und Dauerbetrieb
+          $poolItem = Get-Item 'IIS:\AppPools\zensical-publisher-portal'
+          if ($poolItem.processModel.userName -notmatch "$env:SVC_USER$") {
+            throw "App-Pool läuft als $($poolItem.processModel.userName)"
+          }
+          $preload = (Get-Item 'IIS:\Sites\Portale\wissen-portal').preloadEnabled
+          $idle = $poolItem.processModel.idleTimeout
+          $recycle = $poolItem.recycling.periodicRestart.time
+          Write-Host "startMode=$($poolItem.startMode) idleTimeout=$idle periodicRestart=$recycle"
+          Write-Host "preloadEnabled=$preload"
+          if ("$($poolItem.startMode)" -ne 'AlwaysRunning' -or "$preload" -ne 'True' -or
+            $idle -ne [TimeSpan]::Zero -or $recycle -ne [TimeSpan]::Zero) {
+            throw 'App-Pool ist nicht für den Dauerbetrieb eingestellt.'
+          }
+
+          # Zeitsteuerung: Uhrzeiten der (ausgeschalteten) Aufgabe sind Zeitpläne, ebenfalls aus
+          $python = 'C:\Program Files\zensical-publisher\venv\Scripts\python.exe'
+          $sql = 'SELECT time, enabled FROM schedules WHERE area_id IS NULL ORDER BY time'
+          $code = 'import sqlite3,sys; [print(*r) for r in sqlite3.connect(sys.argv[1]).execute(sys.argv[2])]'
+          $rows = @(& $python -c $code `
+              "$env:DATA_DIR\portal.db" $sql)
+          if ($rows -join ',' -ne '05:00 0,13:00 0') { throw "Zeitpläne: $($rows -join ',')" }
+          $watch = Get-ScheduledTask -TaskPath '\zensical-publisher\' -TaskName 'Ueberwachung'
+          Write-Host "Ueberwachung: $($watch.State), alle $($watch.Triggers[0].Repetition.Interval)"
+
+      - name: Portal (Anmeldung, Bereich, Lauf, Vorschau, Rollback, Wächter)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'http://localhost:8099/wissen-portal'
+          $python = 'C:\Program Files\zensical-publisher\venv\Scripts\python.exe'
+          $exe = 'C:\Program Files\zensical-publisher\venv\Scripts\zensical-publisher.exe'
+          $db = "$env:DATA_DIR\portal.db"
+          $script:web = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+          function Get-Page([string] $Path) {
+            Invoke-WebRequest "$base$Path" -UseDefaultCredentials -UseBasicParsing -WebSession $script:web
+          }
+          function Send-Form([string] $Path, [string] $Action, [hashtable] $Fields) {
+            $page = Get-Page $Path
+            $m = [regex]::Match($page.Content, 'name="__RequestVerificationToken" type="hidden" value="([^"]+)"')
+            if (-not $m.Success) { throw "Kein Antiforgery-Token auf $Path" }
+            $Fields['__RequestVerificationToken'] = $m.Groups[1].Value
+            Invoke-WebRequest "$base$Action" -Method Post -Body $Fields -UseDefaultCredentials -UseBasicParsing `
+              -WebSession $script:web
+          }
+          function Invoke-Sql([string] $Sql) {
+            $code = 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); ' +
+              '[print(chr(124).join(str() if v is None else str(v) for v in r)) for r in c.execute(sys.argv[2])]'
+            @(& $python -c $code $db $Sql)
+          }
+          function Wait-PortalJob([int] $Minutes = 5) {
+            # Wartet auf das Ende des letzten Auftrags; gibt kind|status|message zurück
+            $deadline = (Get-Date).AddMinutes($Minutes)
+            do {
+              Start-Sleep -Seconds 3
+              $job = (Invoke-Sql 'SELECT kind, status, message FROM jobs ORDER BY id DESC LIMIT 1' |
+                Select-Object -First 1).Split('|')
+              Write-Host "Auftrag: $($job -join ' | ')"
+            } while ($job[1] -in 'queued', 'running', 'cancelling' -and (Get-Date) -lt $deadline)
+            if ($job[1] -ne 'done') {
+              Get-Content "$env:DATA_DIR\logs\letzter-queued.txt" -Encoding UTF8 -ErrorAction SilentlyContinue
+              throw "Auftrag $($job[0]) endet mit '$($job[1])': $($job[2])"
+            }
+          }
+
+          # Anmeldung per Windows-Authentifizierung (NTLM), Admin-Menü sichtbar
+          $start = Get-Page '/'
+          if ($start.Content -notmatch 'href="/wissen-portal/admin/verlauf"') {
+            Write-Host $start.Content
+            throw 'Admin-Menü fehlt (Gruppe nicht erkannt?)'
+          }
+          # Zeitsteuerung läuft im App-Pool (preloadEnabled, Lebenszeichen)
+          if (-not (Invoke-Sql "SELECT value FROM meta WHERE key = 'scheduler_heartbeat'")) {
+            throw 'Kein Lebenszeichen der Zeitsteuerung.'
+          }
+
+          # Bereich anlegen; den Ordner prüft das Portal unter dem Dienstkonto
+          $env:PYTHONUTF8 = '1'
+          & $exe new "$env:SOURCE_ROOT\projekte" --name Projekte
+          $fields = @{
+            'Form.Name' = 'Projekte'; 'Form.Path' = "$env:SOURCE_ROOT\projekte"; 'Form.Mode' = 'folder'
+            'Form.Slug' = 'projekte'; 'Form.UseDefaultIgnore' = 'true'; 'Form.Enabled' = 'true'
+          }
+          $res = Send-Form '/admin/bereich' '/admin/bereich' $fields
+          $id = Invoke-Sql 'SELECT id FROM areas' | Select-Object -First 1
+          if (-not $id) { Write-Host $res.Content; throw 'Bereich wurde nicht angelegt.' }
+
+          # Veröffentlichen: das Portal startet den Publisher als Dienstkonto
+          $null = Send-Form "/bereich/$id" "/bereich/${id}?handler=Run" @{}
+          Wait-PortalJob
+          if (-not (Test-Path "$env:WEB_ROOT\projekte\index.html")) { throw 'Website projekte fehlt.' }
+
+          # Vorschau unter _vorschau, nur für Bearbeiter und preview_groups
+          $null = Send-Form "/bereich/$id" "/bereich/${id}?handler=Preview" @{ site = 'projekte' }
+          Wait-PortalJob
+          if (-not (Test-Path "$env:WEB_ROOT\_vorschau\projekte\index.html")) { throw 'Vorschau fehlt.' }
+
+          # Zweite Version, dann zurück auf die erste
+          $page = "$env:SOURCE_ROOT\projekte\index.md"
+          Add-Content -LiteralPath $page -Value "`r`nNeu im zweiten Stand." -Encoding UTF8
+          $null = Send-Form "/bereich/$id" "/bereich/${id}?handler=Run" @{}
+          Wait-PortalJob
+          $first = Get-ChildItem "$env:WEB_ROOT\_releases\projekte" -Directory | Where-Object Name -notlike '*.neu' |
+            Sort-Object Name | Select-Object -First 1
+          if (-not $first) { throw 'Keine frühere Version vorhanden.' }
+          $back = @{ site = 'projekte'; release = $first.Name }
+          $null = Send-Form "/bereich/$id" "/bereich/${id}?handler=Rollback" $back
+          Wait-PortalJob
+          if ((Get-Content "$env:WEB_ROOT\projekte\index.html" -Raw) -match 'Neu im zweiten Stand') {
+            throw 'Rollback hat die Website nicht zurückgeschaltet.'
+          }
+
+          # Verlauf und Protokoll im Portal
+          $runs = Get-Page '/admin/verlauf'
+          if ($runs.Content -notmatch 'Zur.ckschalten') { throw 'Rollback fehlt im Verlauf.' }
+          $audit = Get-Page '/admin/protokoll'
+          if ($audit.Content -notmatch [regex]::Escape($env:USERNAME)) { throw 'Protokoll ohne Benutzer.' }
+
+          # Wächter als geplante Aufgabe (portal check-scheduler)
+          Import-Module ./deploy/windows/ZensicalPublisher.Deploy.psm1
+          $result = Invoke-ZpTaskAndWait -TaskPath '\zensical-publisher\' -TaskName 'Ueberwachung' -TimeoutSeconds 120
+          Get-Content "$env:DATA_DIR\logs\letzter-check.txt" -Encoding UTF8
+          if ($result -ne 0) { throw "Wächter endet mit $result" }
+          Write-Host 'Portal OK.'
 
       - name: Logs bei Fehlern
         if: failure()

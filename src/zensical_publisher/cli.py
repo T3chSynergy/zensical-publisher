@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import sys
 from collections.abc import Sequence
@@ -117,6 +118,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check.add_argument("--max-age", type=float, default=15.0, metavar="MIN")
     check.add_argument("--max-wait", type=float, default=30.0, metavar="MIN")
+    ensure = portal_sub.add_parser(
+        "ensure-schedule",
+        help="tägliche Zeitpläne für alle Websites anlegen, falls es keine gibt (Umzug ins Portal)",
+    )
+    ensure.add_argument(
+        "--time", required=True, action="append", metavar="HH:MM", help="Uhrzeit, mehrfach möglich"
+    )
+    ensure.add_argument("--disabled", action="store_true", help="Zeitpläne ausgeschaltet anlegen")
     new = sub.add_parser("new", help="neuen Bereich aus der Vorlage anlegen")
     new.add_argument("ziel", type=Path, help="neuer oder leerer Ordner")
     new.add_argument("--name", required=True, help="Titel des Bereichs")
@@ -283,6 +292,18 @@ def cmd_portal(config: Config, args: argparse.Namespace, out: TextIO, alerter: A
     if args.portal_command == "init-db":
         version = portal.init_db(config.portal.database)
         out.write(f"Portal-Datenbank bereit: {config.portal.database} (Schema {version})\n")
+        return ExitCode.OK
+    if args.portal_command == "ensure-schedule":
+        with portal.connect(config.portal.database) as conn:
+            created = portal.ensure_full_schedule(
+                conn, args.time, enabled=not args.disabled, user=getpass.getuser()
+            )
+        state = "ausgeschaltet" if args.disabled else "eingeschaltet"
+        out.write(
+            f"Zeitplan für alle Websites angelegt: täglich {', '.join(args.time)} ({state})\n"
+            if created
+            else "Es gibt schon einen Zeitplan für alle Websites; nichts geändert.\n"
+        )
         return ExitCode.OK
     setup_logging(config.runtime.log_dir, console=False)
     code, problems = check_scheduler(config, alerter, max_age=args.max_age, max_wait=args.max_wait)

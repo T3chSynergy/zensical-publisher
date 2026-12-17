@@ -4,8 +4,9 @@
     Startet zensical-publisher aus einer geplanten Aufgabe und behält die Ausgabe.
 
 .DESCRIPTION
-    Wird von den geplanten Aufgaben "\zensical-publisher\Veroeffentlichen" und
-    "\zensical-publisher\Probelauf" aufgerufen (unter dem Dienstkonto). Der Wrapper
+    Wird von den geplanten Aufgaben "\zensical-publisher\Veroeffentlichen",
+    "\zensical-publisher\Probelauf" und "\zensical-publisher\Ueberwachung" aufgerufen
+    (unter dem Dienstkonto). Der Wrapper
 
     - setzt Python auf UTF-8 (sonst scheitern Umlaute in der umgeleiteten Ausgabe),
     - setzt den Pfad zur Konfiguration,
@@ -18,7 +19,8 @@
     eigenen Konto (mit dessen Rechten auf Quellen und Webserver).
 
 .PARAMETER Command
-    validate, plan oder run.
+    validate, plan, run oder check (= portal check-scheduler: Wächter für die
+    Zeitsteuerung des Portals, Ereignis 2010).
 
 .PARAMETER Arguments
     Weitere Argumente, z. B. @('--site', 'vertrieb') oder @('--force').
@@ -26,7 +28,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('validate', 'plan', 'run')]
+    [ValidateSet('validate', 'plan', 'run', 'check')]
     [string] $Command,
 
     [string[]] $Arguments = @(),
@@ -66,7 +68,8 @@ try {
         throw "zensical-publisher ist nicht installiert: $exe fehlt."
     }
     # Argumente für Start-Process quoten (Namen mit Leerzeichen bei --site).
-    $quoted = foreach ($a in (@($Command) + $Arguments)) {
+    $all = if ($Command -eq 'check') { @('portal', 'check-scheduler') + $Arguments } else { @($Command) + $Arguments }
+    $quoted = foreach ($a in $all) {
         if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a }
     }
     $started = Get-Date

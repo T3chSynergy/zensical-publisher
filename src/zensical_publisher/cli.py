@@ -1,5 +1,5 @@
-"""Einstiegspunkt ``zensical-publisher`` mit den Befehlen ``validate``, ``plan``, ``run``,
-``new``, ``migrate-blog`` und ``info``."""
+"""Einstiegspunkt ``zensical-publisher``: ``validate``, ``plan``, ``run``, ``preview``,
+``rollback``, ``releases``, ``portal``, ``new``, ``migrate-blog`` und ``info``."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TextIO
 
-from zensical_publisher import __version__
+from zensical_publisher import __version__, history, portal
 from zensical_publisher.alerts import (
     Alert,
     Alerter,
@@ -22,19 +22,23 @@ from zensical_publisher.alerts import (
 from zensical_publisher.config import Config, ConfigError, Mode, load_config
 from zensical_publisher.discovery import discover
 from zensical_publisher.exitcodes import ExitCode
+from zensical_publisher.jobqueue import JobQueue
 from zensical_publisher.logs import setup_logging
 from zensical_publisher.migrate_blog import MigrationError, migrate
+from zensical_publisher.publish import list_releases
 from zensical_publisher.runner import (
     Options,
     Runner,
-    SiteResult,
     UnknownSiteError,
     exit_code,
     print_report,
+    summarize,
+    summary_alert,
 )
 from zensical_publisher.runtime import LOCK_FILE, LockError, RunLock
 from zensical_publisher.scaffold import ScaffoldError, create_area
 from zensical_publisher.siteconfig import SiteConfigError, load_defaults
+from zensical_publisher.watchdog import check_scheduler
 
 CONFIG_ENV = "ZENSICAL_PUBLISHER_CONFIG"
 WINDOWS_DEFAULT_CONFIG = r"C:\ProgramData\zensical-publisher\config.yaml"
@@ -75,6 +79,18 @@ def build_parser() -> argparse.ArgumentParser:
     for p in (plan, run):
         p.add_argument("--site", metavar="NAME", help="nur diese Website (Name oder slug)")
     run.add_argument(
+        "--queued",
+        action="store_true",
+        help="Aufträge aus dem Portal abarbeiten (statt selbst Websites auszuwählen)",
+    )
+    run.add_argument(
+        "--wait",
+        type=float,
+        default=3600.0,
+        metavar="SEK",
+        help="mit --queued: so lange auf einen laufenden Lauf warten (Vorgabe: 3600)",
+    )
+    run.add_argument(
         "--allow-mass-delete",
         action="store_true",
         help="auch veröffentlichen, wenn der Löschschutz anschlägt",
@@ -84,6 +100,23 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="auch bauen, wenn sich die Quelle seit dem letzten Lauf nicht geändert hat",
     )
+    preview = sub.add_parser(
+        "preview", help="Vorschau unter _vorschau/<slug>/ bauen (nur für Bearbeiter sichtbar)"
+    )
+    preview.add_argument("--site", metavar="NAME", required=True, help="Website oder Eintrag")
+    back = sub.add_parser("rollback", help="Website auf eine frühere Version zurückschalten")
+    back.add_argument("--site", metavar="NAME", required=True, help="Website (Name oder slug)")
+    back.add_argument("--release", metavar="ID", help="Version (Vorgabe: die vorige)")
+    rel = sub.add_parser("releases", help="ausgelieferte und frühere Versionen einer Website")
+    rel.add_argument("--site", metavar="SLUG", required=True, help="slug der Website")
+    portal_cmd = sub.add_parser("portal", help="Portal-Datenbank und Zeitsteuerung")
+    portal_sub = portal_cmd.add_subparsers(dest="portal_command", metavar="BEFEHL", required=True)
+    portal_sub.add_parser("init-db", help="portal.db anlegen oder auf den Stand bringen")
+    check = portal_sub.add_parser(
+        "check-scheduler", help="Zeitsteuerung des Portals prüfen (Ereignis 2010 bei Problemen)"
+    )
+    check.add_argument("--max-age", type=float, default=15.0, metavar="MIN")
+    check.add_argument("--max-wait", type=float, default=30.0, metavar="MIN")
     new = sub.add_parser("new", help="neuen Bereich aus der Vorlage anlegen")
     new.add_argument("ziel", type=Path, help="neuer oder leerer Ordner")
     new.add_argument("--name", required=True, help="Titel des Bereichs")
@@ -138,6 +171,13 @@ def cmd_without_config(args: argparse.Namespace, out: TextIO) -> ExitCode:
 
 def cmd_validate(config: Config, out: TextIO) -> ExitCode:
     load_defaults(config.zensical.defaults_file)
+    area_errors: list[str] = []
+    if config.portal is not None:
+        areas = portal.with_areas(config)
+        out.write(f"Portal: {config.portal.database} ({len(areas.ids)} Bereich/Bereiche)\n")
+        config, area_errors = areas.config, areas.errors
+        for error in area_errors:
+            out.write(f"! {error}\n")
     out.write(f"Konfiguration in Ordnung: {len(config.sites)} Eintrag/Einträge\n")
     out.write(f"Ziel: {config.publish.root} (Versionen in {config.publish.releases_dir}, ")
     out.write(f"Zugriffsregeln: {config.publish.access})\n")
@@ -157,43 +197,131 @@ def cmd_validate(config: Config, out: TextIO) -> ExitCode:
                 out.write(f"    → {target.name} ({target.slug})\n")
         for problem in (p for p in problems if p.entry is entry):
             out.write(f"    ! {problem.label}: {problem.message}\n")
-    return ExitCode.WARNINGS if problems else ExitCode.OK
+    return ExitCode.WARNINGS if problems or area_errors else ExitCode.OK
 
 
-_SUMMARY = {
-    ExitCode.OK: (Severity.INFO, EventId.RUN_OK, "Lauf erfolgreich"),
-    ExitCode.WARNINGS: (Severity.WARNING, EventId.RUN_WARNINGS, "Lauf mit Warnungen"),
-    ExitCode.PARTIAL_FAILURE: (
-        Severity.ERROR,
-        EventId.RUN_FAILED,
-        "Mindestens eine Website wurde nicht veröffentlicht",
-    ),
-}
-
-
-def summarize(results: list[SiteResult], code: ExitCode) -> str:
-    counts: dict[str, int] = {}
-    for r in results:
-        counts[str(r.status)] = counts.get(str(r.status), 0) + 1
-    detail = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
-    return f"{_SUMMARY[code][2]}: {detail or 'keine Website'}"
+def load_areas(config: Config, out: TextIO, alerter: Alerter) -> portal.Areas:
+    """Bereiche aus dem Portal dazuladen; fehlerhafte melden (Ereignis 2006)."""
+    areas = portal.with_areas(config)
+    for error in areas.errors:
+        out.write(f"! {error}\n")
+        alerter.send(Alert(Severity.ERROR, EventId.SITE_INVALID, error))
+    return areas
 
 
 def cmd_run(config: Config, options: Options, out: TextIO, alerter: Alerter) -> ExitCode:
     setup_logging(config.runtime.log_dir, console=False)
     try:
         with RunLock(config.runtime.state_dir / LOCK_FILE):
-            results = Runner(config, options, out, alerter).run()
+            areas = load_areas(config, out, alerter)
+            results = Runner(areas.config, options, out, alerter).run()
     except LockError as exc:
         alerter.send(Alert(Severity.WARNING, EventId.RUN_ABORTED, str(exc)))
         out.write(f"Fehler: {exc}\n")
         return ExitCode.ABORTED
     print_report(results, out)
     code = exit_code(results)
+    if areas.errors:  # fehlerhafte Bereiche werden nicht veröffentlicht
+        code = max(code, ExitCode.PARTIAL_FAILURE)
     if not options.dry_run:
-        severity, event, _ = _SUMMARY[code]
-        alerter.send(Alert(severity, event, summarize(results, code)))
+        kind = portal.JobKind.PREVIEW if options.preview else portal.JobKind.RUN
+        if not options.preview:
+            alerter.send(summary_alert(results, code))
+        history.record(
+            areas.config,
+            kind=kind,
+            trigger="cli",
+            selection=options.site,
+            results=results,
+            code=code,
+            summary=summarize(results, code),
+            area_ids=areas.ids,
+        )
     return code
+
+
+def cmd_rollback(
+    config: Config, site: str, release: str | None, out: TextIO, alerter: Alerter
+) -> ExitCode:
+    setup_logging(config.runtime.log_dir, console=False)
+    try:
+        with RunLock(config.runtime.state_dir / LOCK_FILE):
+            areas = load_areas(config, out, alerter)
+            result = Runner(areas.config, Options(site=site), out, alerter).rollback(release)
+    except LockError as exc:
+        out.write(f"Fehler: {exc}\n")
+        return ExitCode.ABORTED
+    print_report([result], out)
+    code = exit_code([result])
+    history.record(
+        areas.config,
+        kind=portal.JobKind.ROLLBACK,
+        trigger="cli",
+        selection=site,
+        results=[result],
+        code=code,
+        summary=result.message,
+        area_ids=areas.ids,
+    )
+    return code
+
+
+def cmd_releases(config: Config, slug: str, out: TextIO) -> ExitCode:
+    found = list_releases(config.publish.root, config.publish.releases_dir, slug)
+    if not found:
+        out.write(f"Keine Versionen von '{slug}' unter {config.publish.root}\n")
+        return ExitCode.WARNINGS
+    for release in found:
+        state = "online" if release.live else "vorrätig"
+        out.write(f"{release.id}  {state:9} {release.published or ''}\n")
+    return ExitCode.OK
+
+
+def cmd_portal(config: Config, args: argparse.Namespace, out: TextIO, alerter: Alerter) -> ExitCode:
+    if config.portal is None:
+        raise ConfigError("Abschnitt 'portal' mit 'database' fehlt in der Konfiguration")
+    if args.portal_command == "init-db":
+        version = portal.init_db(config.portal.database)
+        out.write(f"Portal-Datenbank bereit: {config.portal.database} (Schema {version})\n")
+        return ExitCode.OK
+    setup_logging(config.runtime.log_dir, console=False)
+    code, problems = check_scheduler(config, alerter, max_age=args.max_age, max_wait=args.max_wait)
+    for problem in problems:
+        out.write(f"! {problem}\n")
+    if not problems:
+        out.write("Zeitsteuerung in Ordnung\n")
+    return code
+
+
+def cmd_queued(config: Config, wait: float, out: TextIO, alerter: Alerter) -> ExitCode:
+    if config.portal is None:
+        raise ConfigError("'run --queued' braucht den Abschnitt 'portal' in der Konfiguration")
+    setup_logging(config.runtime.log_dir, console=False)
+    return JobQueue(config, out, alerter).process(wait=wait)
+
+
+def dispatch(config: Config, args: argparse.Namespace, out: TextIO, alerter: Alerter) -> ExitCode:
+    """Befehle, die eine Konfiguration brauchen."""
+    if args.command == "validate":
+        return cmd_validate(config, out)
+    if args.command == "portal":
+        return cmd_portal(config, args, out, alerter)
+    if args.command == "releases":
+        return cmd_releases(config, args.site, out)
+    if args.command == "rollback":
+        return cmd_rollback(config, args.site, args.release, out, alerter)
+    if args.command == "run" and args.queued:
+        if args.site:
+            raise ConfigError("--queued und --site schließen sich aus")
+        return cmd_queued(config, args.wait, out, alerter)
+    options = Options(
+        dry_run=args.command == "plan",
+        preview=args.command == "preview",
+        allow_mass_delete=getattr(args, "allow_mass_delete", False),
+        force=getattr(args, "force", False),
+        site=args.site,
+    )
+    return cmd_run(config, options, out, alerter)
 
 
 def main(
@@ -215,17 +343,9 @@ def main(
     config_path: Path = args.config or Path(default_config_path())
     try:
         config = load_config(config_path)
-        if args.command == "validate":
-            return cmd_validate(config, out)
-        options = Options(
-            dry_run=args.command == "plan",
-            allow_mass_delete=getattr(args, "allow_mass_delete", False),
-            force=getattr(args, "force", False),
-            site=args.site,
-        )
-        return cmd_run(config, options, out, alerter or default_alerter())
-    except (ConfigError, SiteConfigError, UnknownSiteError) as exc:
+        return dispatch(config, args, out, alerter or default_alerter())
+    except (ConfigError, SiteConfigError, UnknownSiteError, portal.PortalError) as exc:
         out.write(f"Fehler: {exc}\n")
-        if alerter is None and args.command == "run":
+        if alerter is None and args.command in {"run", "rollback"}:
             default_alerter().send(Alert(Severity.ERROR, EventId.RUN_ABORTED, str(exc)))
         return ExitCode.ABORTED

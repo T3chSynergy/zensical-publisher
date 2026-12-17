@@ -180,7 +180,7 @@ die Website:
 Einmalig am IIS: Rollendienst „URL-Autorisierung“ installieren; an der Site
 Windows-Authentifizierung an, anonyme Authentifizierung aus; NTFS nur grob
 (Domänen-Benutzer lesen, Dienstkonto des Publishers schreibt); Wurzel-`web.config`
-ohne Regel „alle dürfen“. Die Prüfung am echten IIS folgt mit Schritt 6.
+ohne Regel „alle dürfen“. Die CI prüft das an einem echten IIS (siehe [betrieb-windows.md](betrieb-windows.md)).
 
 ## Betrieb: Fingerabdruck, Sperre, Logs, Alarme
 
@@ -280,8 +280,8 @@ npm-Paket `mermaid`, MIT-Lizenz). Er kopiert sie nur in Websites, die Diagramme
 enthalten (`_zensical-publisher/mermaid.min.js`), und bindet sie über
 `extra_javascript` ein; der Browser fragt dann nichts mehr im Internet an. Eine
 neue Fassung der Datei führt beim nächsten Lauf zum Neubau. `validate` meldet, ob
-die Datei fehlt oder nicht gesetzt ist. Die Installation (Schritt 6) lädt die Datei
-in einer festen Version herunter.
+die Datei fehlt oder nicht gesetzt ist. `Install-ZpProgram.ps1` lädt die Datei
+in einer festen Version herunter und setzt den Pfad in `config.yaml`.
 
 ## Dateilisten
 
@@ -345,6 +345,6 @@ Build-Warnungen.
 | 3. Inhalte ✅ | `listfiles` und `obsidian` mit Tests |
 | 4. Robustheit ✅ | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
 | 5. Vorlage und Blog ✅ | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin, `migrate-blog` |
-| 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung); Mermaid-Datei bei der Installation bereitstellen |
+| 6. Windows-Betrieb ✅ | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung, Mermaid), Abnahme-Skripte, Windows-CI mit echtem IIS; siehe [betrieb-windows.md](betrieb-windows.md) |
 | 7. Portal | Bereiche, Zeitpläne, Veröffentlichen, Vorschau, Rollback, Verlauf |
 | 8. Umstieg | Import vorhandener Bereiche, Parallelbetrieb, Altlösung abschalten |

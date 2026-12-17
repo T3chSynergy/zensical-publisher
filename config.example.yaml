@@ -11,7 +11,7 @@ zensical:
   # Mermaid-Bibliothek lokal bereitstellen, damit Diagramme nichts aus dem Internet
   # laden (Datei dist/mermaid.min.js aus dem npm-Paket mermaid). Ohne Angabe lädt der
   # Browser sie beim Anzeigen eines Diagramms aus dem Internet.
-  # mermaid_js: C:\ProgramData\zensical-publisher\mermaid.min.js
+  # mermaid_js: C:\Program Files\zensical-publisher\assets\mermaid.min.js
 
 publish:
   # Wurzel der IIS-Site. Je Website entsteht darunter der Ordner <slug>.

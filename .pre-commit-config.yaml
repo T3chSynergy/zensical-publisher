@@ -64,3 +64,8 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: ps-encoding
+        name: PowerShell als UTF-8 mit BOM und CRLF
+        entry: python scripts/check_ps_encoding.py
+        language: system
+        files: \.(ps1|psm1|psd1)$

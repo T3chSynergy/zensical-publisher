@@ -1,0 +1,103 @@
+# Prüft jeden Pull Request (und Pushes auf main).
+# Die Lint-Prüfungen stehen in .pre-commit-config.yaml und lassen sich lokal
+# genauso ausführen. Der Job "Python" prüft Typen (mypy) und führt die Tests
+# (pytest, inkl. Probebau mit Zensical) mit den Abhängigkeiten aus uv.lock aus.
+name: PR-Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    name: Lint & Datei-Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Python einrichten
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: pre-commit-Cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: pre-commit installieren
+        run: python -m pip install pre-commit
+
+      - name: Prüfungen ausführen
+        run: pre-commit run --all-files --show-diff-on-failure --color=always
+
+  python:
+    name: Python (Typen & Tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: uv einrichten
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Abhängigkeiten installieren (laut uv.lock)
+        run: uv sync --locked
+
+      - name: Typprüfung (mypy)
+        run: uv run mypy
+
+      - name: Tests (pytest)
+        run: uv run pytest --cov --cov-report=term-missing
+
+  neutral:
+    name: Neutralität (Dateien & Commits)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Python einrichten
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      # Die Begriffsliste kommt aus dem Secret NEUTRAL_TERMS (eine Zeile je Begriff).
+      # Treffer werden nur mit Nummer gemeldet, nie im Klartext.
+      - name: Dateien und Commits des Pull Requests prüfen
+        env:
+          NEUTRAL_TERMS: ${{ secrets.NEUTRAL_TERMS }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$NEUTRAL_TERMS" ]; then
+            echo "::warning::Secret NEUTRAL_TERMS fehlt, Neutralitätsprüfung übersprungen."
+          fi
+          if [ -n "$BASE_SHA" ]; then
+            python scripts/check_neutral.py --commits "$BASE_SHA..$HEAD_SHA"
+          else
+            python scripts/check_neutral.py
+          fi

@@ -19,7 +19,7 @@
 
 .PARAMETER InstallDir
     Programmordner von zensical-publisher. Vorgabe: "C:\Program Files\zensical-publisher".
-    uv landet in <InstallDir>\bin.
+    uv kommt nach <InstallDir>\bin.
 
 .PARAMETER UvVersion
     Gewünschte uv-Version. Vorgabe: die getestete Version.

@@ -38,7 +38,7 @@ Es braucht:
 | Publisher-Server | „Anmelden als Batchauftrag“ (setzt `Initialize-ZpDataDir.ps1`; bei GPO-Verwaltung dort eintragen) |
 
 Leser brauchen keine NTFS-Rechte auf dem Webserver. Wer welche Website lesen darf,
-steht in `read_groups` und landet als `web.config` in der Website.
+steht in `read_groups`; der Publisher schreibt daraus die `web.config` der Website.
 
 ## Installation auf dem Publisher-Server
 

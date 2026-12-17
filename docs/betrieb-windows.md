@@ -15,6 +15,7 @@ denselben Zustand wieder her.
 | Publisher-Server | geplante Aufgaben „Veroeffentlichen“ und „Probelauf“ | `Register-ZpTasks.ps1` |
 | Publisher-Server | Abnahme (optional mit Probelauf und Veröffentlichen) | `Test-ZensicalPublisher.ps1` |
 | Publisher-Server | Portal im IIS, Zeitsteuerung, Aufgabe „Ueberwachung“ | `Install-ZpPortal.ps1` |
+| Publisher-Server | Umstieg: Gruppen für den Import aus den NTFS-Rechten ([umstieg.md](umstieg.md)) | `Get-ZpLegacyGroups.ps1` |
 | Webserver | IIS-Site, Rechte auf dem Ordner, optional Freigabe | `Install-ZpIisSite.ps1` |
 | Webserver oder Client | Zugriffsschutz per HTTP prüfen | `Test-ZpIisSite.ps1` |
 

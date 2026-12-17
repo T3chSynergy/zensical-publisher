@@ -12,7 +12,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TextIO
 
-from zensical_publisher import __version__, history, portal
+from zensical_publisher import __version__, history, legacy_import, portal
 from zensical_publisher.alerts import (
     Alert,
     Alerter,
@@ -126,6 +126,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--time", required=True, action="append", metavar="HH:MM", help="Uhrzeit, mehrfach möglich"
     )
     ensure.add_argument("--disabled", action="store_true", help="Zeitpläne ausgeschaltet anlegen")
+    imp = sub.add_parser(
+        "import",
+        help="Bereiche der Vorgängerlösung übernehmen (erst Plan, dann --apply ins Portal)",
+    )
+    imp.add_argument(
+        "projekte",
+        type=Path,
+        nargs="?",
+        help="Ordner mit den alten Projektordnern (sync.config.json)",
+    )
+    imp.add_argument("--plan", type=Path, metavar="DATEI", help="Plan (JSON) hierhin schreiben")
+    imp.add_argument(
+        "--workspace",
+        type=Path,
+        metavar="ORDNER",
+        help="Arbeitsordner der alten Lösung für relative Pfade (Vorgabe: über PROJEKTE)",
+    )
+    imp.add_argument(
+        "--apply", type=Path, metavar="DATEI", help="geprüften Plan ins Portal übernehmen"
+    )
     new = sub.add_parser("new", help="neuen Bereich aus der Vorlage anlegen")
     new.add_argument("ziel", type=Path, help="neuer oder leerer Ordner")
     new.add_argument("--name", required=True, help="Titel des Bereichs")
@@ -314,6 +334,55 @@ def cmd_portal(config: Config, args: argparse.Namespace, out: TextIO, alerter: A
     return code
 
 
+def _print_candidates(candidates: list[legacy_import.Candidate], out: TextIO) -> None:
+    for c in candidates:
+        out.write(f"[{c.status}] {c.name} -> /{c.slug}/  ({c.path})\n")
+        for note in c.notes:
+            out.write(f"    - {note}\n")
+
+
+def cmd_import(config: Config, args: argparse.Namespace, out: TextIO) -> ExitCode:
+    if args.apply is not None:
+        if args.projekte is not None or args.plan is not None:
+            raise ConfigError("--apply nur allein angeben (ohne PROJEKTE und --plan)")
+        if config.portal is None:
+            raise ConfigError(
+                "'import --apply' braucht den Abschnitt 'portal' in der Konfiguration"
+            )
+        plan = legacy_import.read_plan(args.apply)
+        with portal.connect(config.portal.database) as conn:
+            result = legacy_import.apply(config, conn, plan, getpass.getuser())
+        for line in result.skipped:
+            out.write(f"übersprungen: {line}\n")
+        for line in result.errors:
+            out.write(f"Fehler: {line}\n")
+        if result.errors:
+            out.write("Nichts übernommen. Plan korrigieren und erneut ausführen.\n")
+            return ExitCode.ABORTED
+        out.write(
+            f"{len(result.created)} Bereich(e) ausgeschaltet im Portal angelegt. "
+            "Im Portal prüfen und einschalten.\n"
+        )
+        return ExitCode.OK
+    if args.projekte is None or args.plan is None:
+        raise ConfigError("PROJEKTE und --plan angeben (oder --apply DATEI)")
+    workspace = args.workspace or args.projekte.resolve().parent
+    if config.portal is not None and config.portal.database.is_file():
+        with portal.connect(config.portal.database) as conn:
+            existing = legacy_import.existing_entries(config, conn)
+    else:
+        existing = legacy_import.existing_entries(config, None)
+    candidates = legacy_import.scan(args.projekte, workspace, config, existing)
+    legacy_import.write_plan(args.plan, candidates)
+    _print_candidates(candidates, out)
+    counts = {s: sum(c.status == s for c in candidates) for s in ("neu", "vorhanden", "Problem")}
+    out.write(
+        f"{len(candidates)} Projekt(e): {counts['neu']} neu, {counts['vorhanden']} vorhanden, "
+        f"{counts['Problem']} mit Problem. Plan: {args.plan}\n"
+    )
+    return ExitCode.WARNINGS if counts["Problem"] else ExitCode.OK
+
+
 def cmd_queued(config: Config, wait: float, out: TextIO, alerter: Alerter) -> ExitCode:
     if config.portal is None:
         raise ConfigError("'run --queued' braucht den Abschnitt 'portal' in der Konfiguration")
@@ -323,14 +392,15 @@ def cmd_queued(config: Config, wait: float, out: TextIO, alerter: Alerter) -> Ex
 
 def dispatch(config: Config, args: argparse.Namespace, out: TextIO, alerter: Alerter) -> ExitCode:
     """Befehle, die eine Konfiguration brauchen."""
-    if args.command == "validate":
-        return cmd_validate(config, out)
-    if args.command == "portal":
-        return cmd_portal(config, args, out, alerter)
-    if args.command == "releases":
-        return cmd_releases(config, args.site, out)
-    if args.command == "rollback":
-        return cmd_rollback(config, args.site, args.release, out, alerter)
+    simple = {
+        "validate": lambda: cmd_validate(config, out),
+        "portal": lambda: cmd_portal(config, args, out, alerter),
+        "import": lambda: cmd_import(config, args, out),
+        "releases": lambda: cmd_releases(config, args.site, out),
+        "rollback": lambda: cmd_rollback(config, args.site, args.release, out, alerter),
+    }
+    if args.command in simple:
+        return simple[args.command]()
     if args.command == "run" and args.queued:
         if args.site:
             raise ConfigError("--queued und --site schließen sich aus")
@@ -365,7 +435,13 @@ def main(
     try:
         config = load_config(config_path)
         return dispatch(config, args, out, alerter or default_alerter())
-    except (ConfigError, SiteConfigError, UnknownSiteError, portal.PortalError) as exc:
+    except (
+        ConfigError,
+        SiteConfigError,
+        UnknownSiteError,
+        portal.PortalError,
+        legacy_import.LegacyImportError,
+    ) as exc:
         out.write(f"Fehler: {exc}\n")
         if alerter is None and args.command in {"run", "rollback"}:
             default_alerter().send(Alert(Severity.ERROR, EventId.RUN_ABORTED, str(exc)))

@@ -58,6 +58,8 @@ zensical-publisher new \\fs01\wissen\vertrieb --name Vertrieb   # neuer Bereich
 | `portal ensure-schedule --time HH:MM` | tägliche Zeitpläne für alle Websites anlegen, falls es keine gibt (Umzug aus der Aufgabenplanung) |
 | `portal check-scheduler` | Wächter: meldet (Ereignis 2010), wenn die Zeitsteuerung des Portals steht oder Aufträge liegen bleiben |
 | `new ZIEL --name NAME [--blog]` | Neuen Bereich aus der Vorlage anlegen (Startseite, Hilfeseiten für Autoren, Obsidian-Einstellungen); schreibt nur in einen neuen oder leeren Ordner und zeigt den Eintrag für `config.yaml` |
+| `import PROJEKTE --plan DATEI` | Bereiche der Vorgängerlösung lesen und einen Plan (JSON) schreiben ([docs/umstieg.md](docs/umstieg.md)) |
+| `import --apply DATEI` | geprüften Plan übernehmen: Bereiche ausgeschaltet im Portal anlegen |
 | `migrate-blog QUELLE ZIEL` | Blog aus dem Vorgängerprojekt aufs Blog-Plugin von Zensical umstellen; das Ergebnis entsteht als Kopie in `ZIEL`, die Quelle bleibt unverändert |
 | `info` | Versionen von zensical-publisher, Zensical und Python |
 

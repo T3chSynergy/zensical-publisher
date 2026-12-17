@@ -506,6 +506,43 @@ jobs:
           if ($result -ne 0) { throw "Wächter endet mit $result" }
           Write-Host 'Portal OK.'
 
+      - name: Umstieg - Import mit Rechte-Vorschlag
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PYTHONUTF8 = '1'
+          $exe = 'C:\Program Files\zensical-publisher\venv\Scripts\zensical-publisher.exe'
+          $python = 'C:\Program Files\zensical-publisher\venv\Scripts\python.exe'
+          # Alte Lösung: Projektordner mit sync.config.json, Quelle und Zielordner mit NTFS-Rechten
+          $alt = 'C:\zp-ci\alt'
+          $quelle = "$env:SOURCE_ROOT\handbuch"
+          $ziel = 'C:\zp-ci\alt-web\Handbuch'
+          & $exe new $quelle --name Handbuch
+          New-Item -ItemType Directory -Path $ziel, "$alt\projects\010_handbuch" -Force | Out-Null
+          New-LocalGroup -Name 'Wissen-Autoren' | Out-Null
+          $grants = '*S-1-5-32-544:(OI)(CI)F', 'Wissen-Vertrieb-Lesen:(OI)(CI)RX', 'zp-andere:(OI)(CI)RX'
+          & icacls.exe $ziel /inheritance:r /grant:r @grants | Out-Null
+          & icacls.exe $quelle /grant 'Wissen-Autoren:(OI)(CI)M' | Out-Null
+          $sync = @{ source_docs = $quelle; deploy_site_target = @($ziel) } | ConvertTo-Json
+          [IO.File]::WriteAllText("$alt\projects\010_handbuch\sync.config.json", $sync)
+
+          $plan = Join-Path $env:RUNNER_TEMP 'bereiche.json'
+          & $exe --config "$env:DATA_DIR\config.yaml" import "$alt\projects" --plan $plan
+          & ./deploy/windows/Get-ZpLegacyGroups.ps1 -Plan $plan -ExcludeAccount "$env:COMPUTERNAME\$env:SVC_USER"
+          $area = (Get-Content $plan -Raw -Encoding UTF8 | ConvertFrom-Json).areas[0]
+          Write-Host "Plan: $($area | ConvertTo-Json -Depth 4)"
+          $lesen = "$env:COMPUTERNAME\Wissen-Vertrieb-Lesen"
+          if (@($area.read_groups) -join ',' -ne $lesen) { throw 'read_groups falsch' }
+          if (@($area.edit_groups) -join ',' -ne "$env:COMPUTERNAME\Wissen-Autoren") { throw 'edit_groups falsch' }
+          if (-not (@($area.notes) -match 'Benutzer .*zp-andere')) { throw 'Hinweis auf Einzelbenutzer fehlt' }
+
+          & $exe --config "$env:DATA_DIR\config.yaml" import --apply $plan
+          if ($LASTEXITCODE -ne 0) { throw "import --apply: Exit-Code $LASTEXITCODE" }
+          $sql = "SELECT slug, enabled, read_groups FROM areas WHERE slug = 'handbuch'"
+          $code = 'import sqlite3,sys; print(*sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone())'
+          $row = & $python -c $code "$env:DATA_DIR\portal.db" $sql
+          Write-Host "Portal: $row"
+          if ($row -notmatch '^handbuch 0 .*Wissen-Vertrieb-Lesen') { throw "Bereich im Portal: $row" }
+
       - name: Logs bei Fehlern
         if: failure()
         run: |

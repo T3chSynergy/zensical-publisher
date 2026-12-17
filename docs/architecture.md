@@ -415,4 +415,4 @@ ein Auftrag länger als 30 Minuten wartet.
 | 5. Vorlage und Blog ✅ | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin, `migrate-blog` |
 | 6. Windows-Betrieb ✅ | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung, Mermaid), Abnahme-Skripte, Windows-CI mit echtem IIS; siehe [betrieb-windows.md](betrieb-windows.md) |
 | 7. Portal | 7a ✅ Publisher-Seite: `portal.db`, Aufträge, Vorschau, Rollback, Verlauf, Wächter; 7b ✅ Portal-App ([portal.md](portal.md)); 7c ✅ Installation im IIS und Windows-CI ([betrieb-windows.md](betrieb-windows.md#portal-installieren)) |
-| 8. Umstieg | Import vorhandener Bereiche, Parallelbetrieb, Altlösung abschalten |
+| 8. Umstieg | 8a ✅ Import vorhandener Bereiche mit Gruppen aus den NTFS-Rechten ([umstieg.md](umstieg.md)); 8b Parallelbetrieb in einem Unterpfad; 8c Umschalten auf die alten Adressen, Altlösung abschalten |

@@ -4,9 +4,10 @@ Markdown-Ordner vom Fileserver mit [Zensical](https://zensical.org) zu
 statischen Websites bauen und im IIS veröffentlichen, zeitgesteuert oder auf
 Knopfdruck.
 
-> **Status:** Schritte 1–4 fertig: Websites bauen und sicher veröffentlichen
-> (`folder` und `subfolders`), mit Dateilisten, Obsidian-Übersetzung, Lesegruppen,
-> Fingerabdruck, Sperre, Logs und Alarmen. Konzept und Fahrplan stehen in
+> **Status:** Schritte 1–5 fertig: Websites bauen und sicher veröffentlichen
+> (`folder` und `subfolders`), mit Dateilisten, Obsidian-Übersetzung, Blog,
+> Lesegruppen, Fingerabdruck, Sperre, Logs und Alarmen; neue Bereiche aus einer
+> Vorlage anlegen. Konzept und Fahrplan stehen in
 > [docs/architecture.md](docs/architecture.md); die weiteren Funktionen entstehen
 > Schritt für Schritt in eigenen Pull Requests.
 
@@ -38,6 +39,7 @@ cp zensical.defaults.example.toml zensical.defaults.toml
 zensical-publisher --config config.yaml validate        # prüfen, nichts bauen
 zensical-publisher --config config.yaml plan            # bauen und Änderungen zeigen
 zensical-publisher --config config.yaml run             # bauen und veröffentlichen
+zensical-publisher new \\fs01\wissen\vertrieb --name Vertrieb   # neuer Bereich
 ```
 
 | Befehl | Zweck |
@@ -45,6 +47,8 @@ zensical-publisher --config config.yaml run             # bauen und veröffentli
 | `validate` | Konfiguration prüfen und zusammenfassen; zeigt die Websites aus `subfolders` und meldet nicht erreichbare Quellordner |
 | `plan [--site NAME]` | Bauen und mit der veröffentlichten Website vergleichen, ohne etwas zu ändern |
 | `run [--site NAME] [--allow-mass-delete] [--force]` | Bauen und veröffentlichen (Versionsordner und Umschalten); unveränderte Quellen werden übersprungen, außer mit `--force` |
+| `new ZIEL --name NAME [--blog]` | Neuen Bereich aus der Vorlage anlegen (Startseite, Hilfeseiten für Autoren, Obsidian-Einstellungen); schreibt nur in einen neuen oder leeren Ordner und zeigt den Eintrag für `config.yaml` |
+| `migrate-blog QUELLE ZIEL` | Blog aus dem Vorgängerprojekt aufs Blog-Plugin von Zensical umstellen; das Ergebnis entsteht als Kopie in `ZIEL`, die Quelle bleibt unverändert |
 | `info` | Versionen von zensical-publisher, Zensical und Python |
 
 Ohne `--config` liest das Tool die Datei aus der Umgebungsvariable

@@ -80,3 +80,15 @@ def test_beispielvorgaben_sind_gueltig() -> None:
     root = Path(__file__).resolve().parents[1]
     data = load_defaults(root / "zensical.defaults.example.toml")
     assert data["project"]["theme"]["font"] is False
+
+
+def test_blog_plugin_nur_mit_blog(tmp_path: Path) -> None:
+    config = parse_config({"publish": {"root": "web"}}, tmp_path)
+    defaults = {"project": {"plugins": {"blog": {"post_date_format": "long"}}}}
+    ohne = build_site_config(config, defaults, name="A", slug="a")
+    assert "plugins" not in ohne["project"]
+    mit = build_site_config(config, defaults, name="A", slug="a", blog=True)
+    assert mit["project"]["plugins"] == {"blog": {"post_date_format": "long"}}
+    assert build_site_config(config, {}, name="A", slug="a", blog=True)["project"]["plugins"] == {
+        "blog": {}
+    }

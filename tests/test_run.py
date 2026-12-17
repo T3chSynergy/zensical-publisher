@@ -181,3 +181,22 @@ def test_fehlschlag_meldet_alarm(config: Path, source: Path) -> None:
     code, _ = cli("--config", str(config), "run", alerter=alerts)
     assert code == ExitCode.PARTIAL_FAILURE
     assert [a.event_id for a in alerts.alerts] == [EventId.SITE_FAILED, EventId.RUN_FAILED]
+
+
+def test_vorlage_mit_blog_baut_strikt(tmp_path: Path) -> None:
+    """Die Vorlage selbst muss ohne Warnungen bauen (tote Links, Bilder ohne Text …)."""
+    code, text = cli("new", str(tmp_path / "bereich"), "--name", "Vertrieb", "--blog")
+    assert code == ExitCode.OK, text
+    config = write(
+        tmp_path / "config.yaml",
+        "publish:\n  root: web\ndefaults:\n  strict: true\n"
+        "sites:\n  - name: Vertrieb\n    path: bereich\n    slug: vertrieb\n",
+    )
+    code, text = cli("--config", str(config), "run")
+    assert code == ExitCode.OK, text
+    live = tmp_path / "web" / "vertrieb"
+    assert (live / "hilfe" / "6-blog" / "index.html").is_file()
+    assert (live / "blog" / "index.html").is_file()
+    assert list((live / "blog").glob("20*/**/der-blog-ist-da/index.html"))
+    hilfe = (live / "hilfe" / "5-dateien-und-listen" / "index.html").read_text("utf-8")
+    assert "[listfiles: protokolle/*.pdf]" in hilfe

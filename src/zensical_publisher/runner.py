@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, TextIO
 
-from zensical_publisher import __version__, access, content
+from zensical_publisher import __version__, access, blog, content
 from zensical_publisher.alerts import Alert, Alerter, EventId, RecordingAlerter, Severity
 from zensical_publisher.build import run_build
 from zensical_publisher.config import Config, SiteEntry
@@ -157,12 +157,16 @@ class Runner:
                      for p in staged.blocked]  # fmt: skip
         warnings += check_settings(target.path)
         warnings += [str(f) for f in content.transform(work / "docs")]
+        has_blog = blog.has_blog(work / "docs")
+        if has_blog:
+            warnings += [str(f) for f in blog.prepare(work / "docs").findings]
         site_config = build_site_config(
             self.config,
             defaults,
             name=target.name,
             slug=target.slug,
             description=target.entry.description,
+            blog=has_blog,
         )
         write_site_config(work / "zensical.toml", site_config)
         return staged.files

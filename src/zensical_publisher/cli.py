@@ -1,5 +1,5 @@
-"""Einstiegspunkt ``zensical-publisher`` mit den Befehlen ``validate``, ``plan``, ``run``
-und ``info``."""
+"""Einstiegspunkt ``zensical-publisher`` mit den Befehlen ``validate``, ``plan``, ``run``,
+``new``, ``migrate-blog`` und ``info``."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from zensical_publisher.config import Config, ConfigError, Mode, load_config
 from zensical_publisher.discovery import discover
 from zensical_publisher.exitcodes import ExitCode
 from zensical_publisher.logs import setup_logging
+from zensical_publisher.migrate_blog import MigrationError, migrate
 from zensical_publisher.runner import (
     Options,
     Runner,
@@ -32,6 +33,7 @@ from zensical_publisher.runner import (
     print_report,
 )
 from zensical_publisher.runtime import LOCK_FILE, LockError, RunLock
+from zensical_publisher.scaffold import ScaffoldError, create_area
 from zensical_publisher.siteconfig import SiteConfigError, load_defaults
 
 CONFIG_ENV = "ZENSICAL_PUBLISHER_CONFIG"
@@ -82,6 +84,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="auch bauen, wenn sich die Quelle seit dem letzten Lauf nicht geändert hat",
     )
+    new = sub.add_parser("new", help="neuen Bereich aus der Vorlage anlegen")
+    new.add_argument("ziel", type=Path, help="neuer oder leerer Ordner")
+    new.add_argument("--name", required=True, help="Titel des Bereichs")
+    new.add_argument("--blog", action="store_true", help="mit Blog und Beispielbeitrag")
+    mig = sub.add_parser(
+        "migrate-blog",
+        help="Blog des Vorgängerprojekts aufs Blog-Plugin umstellen (Quelle bleibt unverändert)",
+    )
+    mig.add_argument("quelle", type=Path, help="Ordner des Bereichs mit blog/posts")
+    mig.add_argument("ziel", type=Path, help="neuer Ordner für das Ergebnis")
     return parser
 
 
@@ -90,6 +102,38 @@ def cmd_info(out: TextIO) -> ExitCode:
     out.write(f"Zensical {zensical_version()}\n")
     out.write(f"Python {sys.version.split()[0]}\n")
     return ExitCode.OK
+
+
+def cmd_new(target: Path, name: str, blog: bool, out: TextIO) -> ExitCode:
+    created = create_area(target, name, blog=blog)
+    out.write(f"Bereich '{name}' angelegt in {created.path} ({len(created.files)} Dateien)\n")
+    out.write("Eintrag für die Konfiguration (sites:):\n")
+    out.write(f"  - name: {name}\n    path: {created.path}\n    slug: {created.slug}\n")
+    return ExitCode.OK
+
+
+def cmd_migrate_blog(source: Path, target: Path, out: TextIO) -> ExitCode:
+    report = migrate(source, target)
+    out.write(f"Kopie mit umgestelltem Blog: {target}\n")
+    for change in report.changes:
+        out.write(f"- {change}\n")
+    for warning in report.warnings:
+        out.write(f"! {warning}\n")
+    out.write(
+        "Ergebnis prüfen (z. B. mit 'plan'), dann den alten Ordner durch den neuen ersetzen.\n"
+    )
+    return ExitCode.WARNINGS if report.warnings else ExitCode.OK
+
+
+def cmd_without_config(args: argparse.Namespace, out: TextIO) -> ExitCode:
+    """Befehle, die ohne Konfiguration auskommen (``new``, ``migrate-blog``)."""
+    try:
+        if args.command == "new":
+            return cmd_new(args.ziel, args.name, args.blog, out)
+        return cmd_migrate_blog(args.quelle, args.ziel, out)
+    except (ScaffoldError, MigrationError) as exc:
+        out.write(f"Fehler: {exc}\n")
+        return ExitCode.ABORTED
 
 
 def cmd_validate(config: Config, out: TextIO) -> ExitCode:
@@ -161,6 +205,8 @@ def main(
     if args.command is None:
         parser.print_help(out)
         return ExitCode.ABORTED
+    if args.command in {"new", "migrate-blog"}:
+        return cmd_without_config(args, out)
 
     config_path: Path = args.config or Path(default_config_path())
     try:

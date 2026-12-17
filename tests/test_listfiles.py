@@ -94,3 +94,16 @@ def test_ungueltiger_pfad_wird_gemeldet() -> None:
         "topic/index.md:3: listfiles: Pfad verlässt den Bereich: ../../*"
     ]
     assert "Keine Dateien gefunden." in out.text
+
+
+def test_code_bloecke_bleiben_unveraendert() -> None:
+    text = "```markdown\n[listfiles: topic/*.pdf]\n```\n\n[listfiles: topic/*.pdf]\n"
+    result = expand(text, "index.md", FILES)
+    assert result.text.startswith("```markdown\n[listfiles: topic/*.pdf]\n```\n")
+    assert "local.pdf" in result.text
+    assert result.text.count("[listfiles:") == 1
+
+
+def test_fundstelle_nach_code_block() -> None:
+    text = "~~~\nx\n~~~\n[listfiles: ../../*.pdf]\n"
+    assert expand(text, "index.md", FILES).findings[0].line == 4

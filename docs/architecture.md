@@ -160,13 +160,24 @@ mit der Grundregel „niemand“, `_releases` gesperrt.
 
 Obsidian bleibt der Editor. Der Publisher übersetzt beim Bauen (nur im Arbeitsordner):
 
-- Obsidian-Callouts (`> [!note] Titel`, einklappbar mit `-`/`+`) → Zensical-Hinweisboxen,
-- eingebettete Anhänge (Bild-Link auf PDF, Word …) → normale Links; fehlt bei
-  Bildern der Beschreibungstext, gibt es eine Warnung,
-- Wikilinks (`[[Seite]]`, `[[Seite|Text]]`) als Sicherheitsnetz.
+- Obsidian-Callouts (`> [!note] Titel`, einklappbar mit `-`/`+`, auch verschachtelt)
+  → Zensical-Hinweisboxen (`!!!`, `???`, `???+`). Unbekannte Typen werden zu `note`
+  mit dem Typ als Titel.
+- eingebettete Anhänge (`![](merkblatt.pdf)`, `![[merkblatt.pdf]]`) → normale Links;
+  fehlt der Linktext, wird der Dateiname genommen. Bilder bleiben Bilder; fehlt ihr
+  Beschreibungstext, gibt es eine Warnung (Barrierefreiheit).
+- Wikilinks (`[[Seite]]`, `[[Seite#Abschnitt|Text]]`, `[[#Abschnitt]]`) werden wie in
+  Obsidian aufgelöst (Dateiname genügt, gleicher Ordner zuerst). Nicht gefundene oder
+  mehrdeutige Ziele werden gemeldet; Blockverweise (`#^id`) verlinken nur die Seite.
+- Eingebettete Seiten (`![[Seite]]`) kann Zensical nicht einbinden; sie werden zum
+  Link, mit Hinweis.
 
-`new` legt die `.obsidian`-Vorgaben an (Markdown-Links, relative Pfade, `assets`);
-Abweichungen werden gemeldet. Eine **Vorschau** baut einen Bereich unter
+Code-Blöcke und Inline-Code bleiben unverändert. Weichen die Einstellungen in
+`.obsidian/app.json` von der Vorgabe ab (`useMarkdownLinks: true`,
+`newLinkFormat: relative`), gibt es eine Warnung.
+
+`new` legt die `.obsidian`-Vorgaben an (Markdown-Links, relative Pfade, `assets`,
+Schritt 5). Eine **Vorschau** baut einen Bereich unter
 `/_vorschau/<bereich>/`, ohne zu veröffentlichen. Bekannte Grenze: Auf der
 Freigabe gibt es keine Dateisperre. Ein eigener Web-Editor im Portal ist als
 spätere, optionale Ausbaustufe denkbar; die Bausteine werden dafür wiederverwendbar
@@ -174,10 +185,22 @@ geschnitten.
 
 ## Dateilisten
 
-Die Direktive `[listfiles: <glob> | sort=asc|desc | exclude=<glob> | view=tree]`
-erzeugt beim Bauen eine Liste von Links auf Dateien relativ zur Seite. Pfade
-dürfen den Bereichsordner nicht verlassen; absolute Pfade und Verknüpfungen
-(Junctions) werden abgelehnt.
+Die Direktive steht allein in einer Zeile und wird beim Bauen durch eine Liste von
+Links ersetzt (die Syntax ist dieselbe wie im Vorgängerprojekt):
+
+| Beispiel | Ergebnis |
+| --- | --- |
+| `[listfiles: protokolle/*.{pdf,docx}]` | PDF- und Word-Dateien im Unterordner `protokolle` |
+| `[listfiles: *.pdf \| sort=desc]` | PDFs neben der Seite, absteigend (`asc`/`desc`, auch `auf`/`ab`) |
+| `[listfiles: {*,**/*} \| exclude={*,**/*}.md]` | alle Dateien hier und darunter, ohne Markdown |
+| `[listfiles: {*,**/*} \| view=tree]` | als Ordnerbaum (Ordner fett, Inhalt eingerückt) |
+
+Globs gelten relativ zur Seite: `*` und `?` innerhalb eines Ordners, `**` über
+Ordner hinweg, `{a,b}` als Alternativen, ohne Groß-/Kleinschreibung. `exclude` darf
+mehrfach vorkommen. `..` ist erlaubt, solange der Pfad im Bereich bleibt; absolute
+Pfade und Pfade aus dem Bereich heraus werden gemeldet und ergeben eine leere Liste.
+Verknüpfungen werden schon beim Kopieren nicht verfolgt. Früher erzeugte Blöcke
+(`<!-- auto-listfiles:… -->`) werden erkannt und neu erzeugt.
 
 ## Komponenten
 
@@ -215,7 +238,7 @@ Build-Warnungen.
 | --- | --- |
 | 1. Gerüst ✅ | uv-Projekt, CLAUDE.md, CI, Neutralitätsprüfung, Probebau-Test |
 | 2. Kern ✅ | config, stage, siteconfig, build, publish, runner; `validate`, `plan`, `run` für `folder` |
-| 3. Inhalte | `listfiles` und `obsidian` mit Tests |
+| 3. Inhalte ✅ | `listfiles` und `obsidian` mit Tests |
 | 4. Robustheit | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
 | 5. Vorlage und Blog | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin |
 | 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung) |

@@ -105,3 +105,21 @@ def test_validate_und_fehler(config: Path, tmp_path: Path) -> None:
     assert "nicht konfiguriert" in text
     code, text = cli("--config", str(tmp_path / "fehlt.yaml"), "validate")
     assert code == ExitCode.ABORTED
+
+
+def test_obsidian_und_dateilisten(config: Path, source: Path, tmp_path: Path) -> None:
+    seite = source / "grundlagen" / "seite.md"
+    original = (
+        "# Seite\n\n> [!warning] Achtung\n> Wichtig\n\n![](anhang.pdf)\n\n"
+        "[[index|Zur Startseite]]\n\n[listfiles: *.pdf]\n"
+    )
+    seite.write_text(original, encoding="utf-8")
+    code, text = cli("--config", str(config), "run")
+    assert code == ExitCode.OK, text
+    html = (tmp_path / "web" / "vertrieb" / "grundlagen" / "seite" / "index.html").read_text(
+        "utf-8"
+    )
+    assert 'class="admonition warning"' in html
+    assert ">Zur Startseite</a>" in html
+    assert html.count('href="../anhang.pdf"') == 2  # Anhang-Link und Dateiliste
+    assert seite.read_text(encoding="utf-8") == original  # Quelle unverändert

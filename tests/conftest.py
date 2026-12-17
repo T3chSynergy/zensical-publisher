@@ -16,6 +16,6 @@ def source(tmp_path: Path) -> Path:
     write(src / "index.md", "# Start\n\n[Unterseite](grundlagen/seite.md)\n")
     write(src / "grundlagen" / "seite.md", "# Seite\n\nÄußerst schön.\n")
     write(src / "grundlagen" / "anhang.pdf", "%PDF-1.4 Beispiel")
-    write(src / ".obsidian" / "app.json", "{}")
+    write(src / ".obsidian" / "app.json", '{"useMarkdownLinks": true, "newLinkFormat": "relative"}')
     write(src / "notiz.tmp", "Zwischenstand")
     return src

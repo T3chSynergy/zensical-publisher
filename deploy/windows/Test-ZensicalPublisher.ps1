@@ -53,41 +53,41 @@ function Add-Result([string] $Check, [bool] $Ok, [string] $Detail) {
 }
 
 $svc = Resolve-ZpAccount -Name $ServiceAccount
-Add-Result 'Dienstkonto' $true "$($svc.Account) ($($svc.Sid.Value))"
+Add-Result -Check 'Dienstkonto' -Ok $true -Detail "$($svc.Account) ($($svc.Sid.Value))"
 if ($svc.IsGmsa -and (Get-Command Test-ADServiceAccount -ErrorAction SilentlyContinue)) {
     $gmsaOk = Test-ADServiceAccount -Identity $svc.SamAccountName
-    Add-Result 'gMSA auf diesem Server nutzbar' $gmsaOk 'Test-ADServiceAccount'
+    Add-Result -Check 'gMSA auf diesem Server nutzbar' -Ok $gmsaOk -Detail 'Test-ADServiceAccount'
 }
-Add-Result 'Anmelden als Batchauftrag' (Test-ZpBatchLogonRight -Sid $svc.Sid) 'lokale Sicherheitsrichtlinie'
+Add-Result -Check 'Anmelden als Batchauftrag' -Ok (Test-ZpBatchLogonRight -Sid $svc.Sid) -Detail 'lokale Sicherheitsrichtlinie'
 
 $toolExe = Join-Path $InstallDir 'venv\Scripts\zensical-publisher.exe'
 if (Test-Path -LiteralPath $toolExe) {
     $env:PYTHONUTF8 = '1'
-    Add-Result 'Programm' $true ((& $toolExe info) -join ', ')
+    Add-Result -Check 'Programm' -Ok $true -Detail ((& $toolExe info) -join ', ')
 }
 else {
-    Add-Result 'Programm' $false "$toolExe fehlt"
+    Add-Result -Check 'Programm' -Ok $false -Detail "$toolExe fehlt"
 }
 $mermaid = Join-Path $InstallDir 'assets\mermaid.min.js'
-Add-Result 'Mermaid lokal' (Test-Path -LiteralPath $mermaid) $mermaid
+Add-Result -Check 'Mermaid lokal' -Ok (Test-Path -LiteralPath $mermaid) -Detail $mermaid
 
 $acl = Get-Acl -LiteralPath $DataDir
 $svcRule = @($acl.Access | Where-Object {
         try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq $svc.Sid.Value } catch { $false }
     })
 $modify = [System.Security.AccessControl.FileSystemRights]::Modify
-Add-Result 'Datenordner: keine geerbten Rechte' $acl.AreAccessRulesProtected $DataDir
-Add-Result 'Datenordner: Dienstkonto darf ändern' (@($svcRule | Where-Object { ($_.FileSystemRights -band $modify) -eq $modify }).Count -gt 0) ''
+Add-Result -Check 'Datenordner: keine geerbten Rechte' -Ok $acl.AreAccessRulesProtected -Detail $DataDir
+Add-Result -Check 'Datenordner: Dienstkonto darf ändern' -Ok (@($svcRule | Where-Object { ($_.FileSystemRights -band $modify) -eq $modify }).Count -gt 0) -Detail ''
 
 $configFile = Join-Path $DataDir 'config.yaml'
-Add-Result 'config.yaml vorhanden' (Test-Path -LiteralPath $configFile) $configFile
+Add-Result -Check 'config.yaml vorhanden' -Ok (Test-Path -LiteralPath $configFile) -Detail $configFile
 
-Add-Result 'Ereignisquelle' ([System.Diagnostics.EventLog]::SourceExists($defaults.EventSource)) $defaults.EventSource
+Add-Result -Check 'Ereignisquelle' -Ok ([System.Diagnostics.EventLog]::SourceExists($defaults.EventSource)) -Detail $defaults.EventSource
 
 foreach ($name in $defaults.RunTaskName, $defaults.PlanTaskName) {
     $task = Get-ScheduledTask -TaskPath $defaults.TaskPath -TaskName $name -ErrorAction SilentlyContinue
     if (-not $task) {
-        Add-Result "Aufgabe $name" $false 'fehlt'
+        Add-Result -Check "Aufgabe $name" -Ok $false -Detail 'fehlt'
         continue
     }
     $userSid = try {
@@ -95,7 +95,7 @@ foreach ($name in $defaults.RunTaskName, $defaults.PlanTaskName) {
             [System.Security.Principal.SecurityIdentifier]).Value
     }
     catch { '' }
-    Add-Result "Aufgabe $name" ($userSid -eq $svc.Sid.Value) "Konto $($task.Principal.UserId), Zustand $($task.State)"
+    Add-Result -Check "Aufgabe $name" -Ok ($userSid -eq $svc.Sid.Value) -Detail "Konto $($task.Principal.UserId), Zustand $($task.State)"
 }
 
 function Invoke-Task([string] $Name, [string] $Command) {
@@ -107,18 +107,18 @@ function Invoke-Task([string] $Name, [string] $Command) {
         Get-Content -LiteralPath $out -Encoding UTF8 | Write-Host
     }
     # 0 = in Ordnung, 1 = Warnungen (z. B. tote Links): beides gilt als bestanden.
-    Add-Result "Aufgabe $Name ausgeführt" ($code -in 0, 1) "Exit-Code $code"
+    Add-Result -Check "Aufgabe $Name ausgeführt" -Ok ($code -in 0, 1) -Detail "Exit-Code $code"
 }
 
 if ($RunPlan) {
-    Invoke-Task $defaults.PlanTaskName 'plan'
+    Invoke-Task -Name $defaults.PlanTaskName -Command 'plan'
 }
 if ($RunNow) {
     $task = Get-ScheduledTask -TaskPath $defaults.TaskPath -TaskName $defaults.RunTaskName
     $wasDisabled = $task.State -eq 'Disabled'
     if ($wasDisabled) { Enable-ScheduledTask -TaskPath $defaults.TaskPath -TaskName $defaults.RunTaskName | Out-Null }
     try {
-        Invoke-Task $defaults.RunTaskName 'run'
+        Invoke-Task -Name $defaults.RunTaskName -Command 'run'
     }
     finally {
         if ($wasDisabled) { Disable-ScheduledTask -TaskPath $defaults.TaskPath -TaskName $defaults.RunTaskName | Out-Null }

@@ -63,14 +63,14 @@ function Add-Result([string] $Check, [bool] $Ok, [string] $Detail) {
 
 function Get-HttpStatus {
     <# Statuscode einer GET-Anfrage; $null = anonym, 'default' = angemeldetes Konto. #>
-    param([string] $Url, $Credential)
+    param([string] $Url, [object] $Login)
     $request = [System.Net.HttpWebRequest]::Create($Url)
     $request.AllowAutoRedirect = $false
     $request.Timeout = 30000
-    if ($Credential -is [System.Management.Automation.PSCredential]) {
-        $request.Credentials = $Credential.GetNetworkCredential()
+    if ($Login -is [System.Management.Automation.PSCredential]) {
+        $request.Credentials = $Login.GetNetworkCredential()
     }
-    elseif ($Credential -eq 'default') {
+    elseif ($Login -eq 'default') {
         $request.UseDefaultCredentials = $true
     }
     try {
@@ -90,14 +90,14 @@ if ($SiteName) {
         -Filter 'system.webServer/security/authentication/anonymousAuthentication' -Name enabled
     $win = Get-WebConfigurationProperty -PSPath $psPath -Location $SiteName `
         -Filter 'system.webServer/security/authentication/windowsAuthentication' -Name enabled
-    Add-Result 'Anonyme Anmeldung aus' (-not $anon.Value) "enabled=$($anon.Value)"
-    Add-Result 'Windows-Anmeldung an' ([bool]$win.Value) "enabled=$($win.Value)"
+    Add-Result -Check 'Anonyme Anmeldung aus' -Ok (-not $anon.Value) -Detail "enabled=$($anon.Value)"
+    Add-Result -Check 'Windows-Anmeldung an' -Ok ([bool]$win.Value) -Detail "enabled=$($win.Value)"
     $override = Get-WebConfigurationProperty -PSPath $psPath -Location $SiteName `
         -Filter 'system.webServer/serverRuntime' -Name authenticatedUserOverride
-    Add-Result 'Dateien liest der Anwendungspool' ("$override" -eq 'UseWorkerProcessUser') "$override"
+    Add-Result -Check 'Dateien liest der Anwendungspool' -Ok ("$override" -eq 'UseWorkerProcessUser') -Detail "$override"
     $hidden = @(Get-WebConfiguration -PSPath $psPath -Location $SiteName `
             -Filter 'system.webServer/security/requestFiltering/hiddenSegments/add' | ForEach-Object { $_.segment })
-    Add-Result "'$ReleasesDir' versteckt" ($hidden -contains $ReleasesDir) ($hidden -join ', ')
+    Add-Result -Check "'$ReleasesDir' versteckt" -Ok ($hidden -contains $ReleasesDir) -Detail ($hidden -join ', ')
 }
 
 $base = $BaseUrl.TrimEnd('/')
@@ -114,8 +114,8 @@ if ($DeniedCredential) {
     $checks += @{ Name = 'Konto ohne Leserecht abgewiesen'; Url = "$base/$Slug/"; Cred = $DeniedCredential; Expect = @(401, 403) }
 }
 foreach ($check in $checks) {
-    $status = Get-HttpStatus -Url $check.Url -Credential $check.Cred
-    Add-Result $check.Name ($check.Expect -contains $status) "$($check.Url) → $status (erwartet $($check.Expect -join '/'))"
+    $status = Get-HttpStatus -Url $check.Url -Login $check.Cred
+    Add-Result -Check $check.Name -Ok ($check.Expect -contains $status) -Detail "$($check.Url) → $status (erwartet $($check.Expect -join '/'))"
 }
 
 $results | Format-Table -AutoSize -Wrap | Out-String -Width 220 | Write-Host

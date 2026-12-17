@@ -141,10 +141,10 @@ $psPath = 'MACHINE/WEBROOT/APPHOST'
 function Set-SiteValue([string] $Filter, [string] $Name, $Value) {
     Set-WebConfigurationProperty -PSPath $psPath -Location $SiteName -Filter $Filter -Name $Name -Value $Value
 }
-Set-SiteValue 'system.webServer/security/authentication/anonymousAuthentication' 'enabled' $false
-Set-SiteValue 'system.webServer/security/authentication/windowsAuthentication' 'enabled' $true
-Set-SiteValue 'system.webServer/serverRuntime' 'authenticatedUserOverride' 'UseWorkerProcessUser'
-Set-SiteValue 'system.webServer/directoryBrowse' 'enabled' $false
+Set-SiteValue -Filter 'system.webServer/security/authentication/anonymousAuthentication' -Name 'enabled' -Value $false
+Set-SiteValue -Filter 'system.webServer/security/authentication/windowsAuthentication' -Name 'enabled' -Value $true
+Set-SiteValue -Filter 'system.webServer/serverRuntime' -Name 'authenticatedUserOverride' -Value 'UseWorkerProcessUser'
+Set-SiteValue -Filter 'system.webServer/directoryBrowse' -Name 'enabled' -Value $false
 Write-ZpOk 'Windows-Anmeldung an, anonym aus; Dateien liest der Anwendungspool.'
 
 $hiddenFilter = 'system.webServer/security/requestFiltering/hiddenSegments'

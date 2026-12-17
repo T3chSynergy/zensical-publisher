@@ -1,0 +1,26 @@
+@page "/admin/verlauf"
+@model ZensicalPublisher.Portal.Pages.Admin.RunsModel
+@{
+    ViewData["Title"] = "Verlauf";
+}
+<h1>Verlauf aller Läufe</h1>
+@if (Model.Runs.Count == 0) { <p>Noch keine Läufe.</p> }
+else
+{
+    <table>
+        <thead><tr><th>Beginn</th><th>Art</th><th>Auslöser</th><th>Auswahl</th><th>Ergebnis</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var r in Model.Runs)
+        {
+            <tr>
+                <td>@Fmt.Time(r.StartedAt)</td>
+                <td>@JobKinds.Label(r.Kind)</td>
+                <td>@RunStatuses.Trigger(r.Trigger)</td>
+                <td>@(r.Selection ?? "alle")</td>
+                <td><span class="status x-@r.ExitCode">@RunStatuses.Result(r.ExitCode)</span></td>
+                <td><a asp-page="/Admin/Run" asp-route-id="@r.Id">Details</a></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

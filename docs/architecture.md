@@ -338,7 +338,7 @@ Datenbank teilen. Es läuft als eigene Anwendung mit eigenem App-Pool in derselb
 IIS-Site wie das Portal von owui-folder-sync. Gleiche Technik, gleiches Layout,
 gleiche Rollen (Admin, Bearbeiter je Bereich). Funktionen: Bereiche und Gruppen
 pflegen, Zeitpläne, „Jetzt veröffentlichen“, Vorschau, Rollback, Verlauf mit
-Build-Warnungen.
+Build-Warnungen. Bedienung und Einstellungen: [portal.md](portal.md).
 
 ### Portal-Datenbank
 
@@ -414,5 +414,5 @@ ein Auftrag länger als 30 Minuten wartet.
 | 4. Robustheit ✅ | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
 | 5. Vorlage und Blog ✅ | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin, `migrate-blog` |
 | 6. Windows-Betrieb ✅ | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung, Mermaid), Abnahme-Skripte, Windows-CI mit echtem IIS; siehe [betrieb-windows.md](betrieb-windows.md) |
-| 7. Portal | 7a ✅ Publisher-Seite: `portal.db`, Aufträge, Vorschau, Rollback, Verlauf, Wächter; 7b Portal-App; 7c Installation und CI |
+| 7. Portal | 7a ✅ Publisher-Seite: `portal.db`, Aufträge, Vorschau, Rollback, Verlauf, Wächter; 7b ✅ Portal-App ([portal.md](portal.md)); 7c Installation und CI |
 | 8. Umstieg | Import vorhandener Bereiche, Parallelbetrieb, Altlösung abschalten |

@@ -8,7 +8,9 @@ Knopfdruck.
 > (`folder` und `subfolders`), mit Dateilisten, Obsidian-Übersetzung, Blog,
 > Lesegruppen, Fingerabdruck, Sperre, Logs und Alarmen; neue Bereiche aus einer
 > Vorlage anlegen; Installation unter Windows mit IIS
-> ([docs/betrieb-windows.md](docs/betrieb-windows.md)). Konzept und Fahrplan stehen in
+> ([docs/betrieb-windows.md](docs/betrieb-windows.md)). Schritt 7 (Portal) läuft:
+> Web-Oberfläche für Bereiche, Läufe, Vorschau und Rollback
+> ([docs/portal.md](docs/portal.md)). Konzept und Fahrplan stehen in
 > [docs/architecture.md](docs/architecture.md); die weiteren Funktionen entstehen
 > Schritt für Schritt in eigenen Pull Requests.
 
@@ -51,7 +53,7 @@ zensical-publisher new \\fs01\wissen\vertrieb --name Vertrieb   # neuer Bereich
 | `preview --site NAME` | Vorschau unter `/_vorschau/<slug>/` bauen; sichtbar nur für `edit_groups` und `portal.preview_groups` |
 | `rollback --site NAME [--release ID]` | Website auf eine frühere Version zurückschalten (Vorgabe: die vorige); bleibt online, bis sich die Quelle ändert |
 | `releases --site SLUG` | Ausgelieferte und vorrätige Versionen einer Website |
-| `run --queued [--wait SEK]` | Aufträge aus dem Portal abarbeiten (veröffentlichen, Vorschau, Rollback) |
+| `run --queued [--wait MINUTEN]` | Aufträge aus dem Portal abarbeiten (veröffentlichen, Vorschau, Rollback) |
 | `portal init-db` | Portal-Datenbank anlegen oder auf den Stand bringen |
 | `portal check-scheduler` | Wächter: meldet (Ereignis 2010), wenn die Zeitsteuerung des Portals steht oder Aufträge liegen bleiben |
 | `new ZIEL --name NAME [--blog]` | Neuen Bereich aus der Vorlage anlegen (Startseite, Hilfeseiten für Autoren, Obsidian-Einstellungen); schreibt nur in einen neuen oder leeren Ordner und zeigt den Eintrag für `config.yaml` |

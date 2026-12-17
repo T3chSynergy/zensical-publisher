@@ -36,7 +36,7 @@ Einstieg: [README.md](README.md), Konzept: [docs/architecture.md](docs/architect
 | --- | --- | --- |
 | Publisher (CLI) | `src/zensical_publisher/` | Python 3.14, uv, Zensical (exakt gepinnt) |
 | Werkzeuge fürs Repo | `scripts/` | Python, nur Standardbibliothek |
-| Portal (später) | `portal/` | ASP.NET Core im IIS |
+| Portal | `portal/` | ASP.NET Core (.NET 10) im IIS ([docs/portal.md](docs/portal.md)) |
 | Installation | `deploy/windows/` | Windows PowerShell 5.1 ([docs/betrieb-windows.md](docs/betrieb-windows.md)) |
 
 ## Arbeitsweise
@@ -59,6 +59,8 @@ Einstieg: [README.md](README.md), Konzept: [docs/architecture.md](docs/architect
 uv run pytest -q
 uv run mypy
 uvx pre-commit run --all-files          # ruff, Markdown, YAML, gitleaks, Neutralität …
+dotnet test portal/ZensicalPublisher.Portal.slnx -c Release   # wenn portal/ oder das Schema geändert
+dotnet format portal/ZensicalPublisher.Portal.slnx --verify-no-changes
 ```
 
 ## Dateiformate

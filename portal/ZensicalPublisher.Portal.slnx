@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ZensicalPublisher.Portal/ZensicalPublisher.Portal.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ZensicalPublisher.Portal.Tests/ZensicalPublisher.Portal.Tests.csproj" />
+  </Folder>
+</Solution>

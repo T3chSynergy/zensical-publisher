@@ -1,0 +1,5 @@
+# Vorlage für Bereiche: Tabs von Zensical brauchen eingerückte Inhalte.
+default: true
+MD013: false
+MD033: false
+MD046: false

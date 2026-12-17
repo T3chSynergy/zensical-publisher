@@ -100,7 +100,7 @@ eindeutig; Quellordner dürfen sich nicht überschneiden; unbekannte Schlüssel 
 Fehler (Tippfehler fallen sofort auf).
 
 Ein Bereich darf in seiner Quelle eine kleine `_site.yml` mitbringen (Titel,
-Beschreibung, Navigation, Blog an/aus). Erlaubt ist nur eine Positivliste von
+Beschreibung, Navigation). Erlaubt ist nur eine Positivliste von
 Schlüsseln, damit Autoren nichts am Betrieb ändern können.
 
 ## Veröffentlichen ohne halbfertige Seiten
@@ -227,12 +227,61 @@ Code-Blöcke und Inline-Code bleiben unverändert. Weichen die Einstellungen in
 `.obsidian/app.json` von der Vorgabe ab (`useMarkdownLinks: true`,
 `newLinkFormat: relative`), gibt es eine Warnung.
 
-`new` legt die `.obsidian`-Vorgaben an (Markdown-Links, relative Pfade, `assets`,
-Schritt 5). Eine **Vorschau** baut einen Bereich unter
+Eine **Vorschau** baut einen Bereich unter
 `/_vorschau/<bereich>/`, ohne zu veröffentlichen. Bekannte Grenze: Auf der
 Freigabe gibt es keine Dateisperre. Ein eigener Web-Editor im Portal ist als
 spätere, optionale Ausbaustufe denkbar; die Bausteine werden dafür wiederverwendbar
 geschnitten.
+
+## Vorlage für neue Bereiche
+
+`zensical-publisher new ZIEL --name NAME [--blog]` legt einen Bereich aus der
+Vorlage im Paket an (`src/zensical_publisher/vorlage/`):
+
+- `index.md` mit dem Namen des Bereichs,
+- `hilfe/` mit kurzen Seiten für Autoren (Veröffentlichen, Obsidian, Markdown,
+  Hinweisboxen als Callouts, Anhänge und Dateilisten, Blog),
+- `.obsidian/` mit den empfohlenen Einstellungen (Markdown-Links, relative Pfade,
+  Anhänge in `assets`),
+- mit `--blog` zusätzlich `blog/index.md` und einen ersten Beitrag.
+
+Der Befehl schreibt nur in einen neuen oder leeren Ordner. Ein Test baut die
+Vorlage im strikten Modus, damit sie ohne Warnungen bleibt.
+
+## Blog
+
+Zensical bringt ein Blog-Plugin mit (Übersicht, Archiv nach Jahren, Kategorien).
+Ein Bereich hat einen Blog, sobald es den Ordner `blog/posts/` gibt; dann schaltet
+der Publisher das Plugin für diese Website ein. In Bereichen ohne Blog bleibt es
+aus, sonst legte Zensical überall eine leere Blogseite an. Einstellungen für alle
+Blogs stehen in der Vorgabedatei unter `[project.plugins.blog]` und gelten nur
+dort, wo es einen Blog gibt.
+
+Jeder Beitrag braucht ein Datum. Fehlt `date:` im Kopf, nimmt der Publisher es aus
+dem Dateinamen (`2026-04-15-titel.md`, nur im Arbeitsordner). Ein Beitrag ganz ohne
+Datum würde den Bau abbrechen; er wird deshalb nicht veröffentlicht und gemeldet.
+
+**Umstieg vom Vorgängerprojekt:** Dort hat ein eigenes Skript Monatsordner
+(`blog/JJJJ-MM/`), eine Übersicht in `blog/index.md` und eine Teaser-Tabelle auf
+der Startseite erzeugt. `zensical-publisher migrate-blog QUELLE ZIEL` kopiert den
+Bereich nach `ZIEL` und räumt dort auf: Monatsarchive entfernen, Datum aus dem
+Dateinamen in den Kopf schreiben, erzeugte Übersicht durch eine Überschrift
+ersetzen, Teaser-Block (Markierungen oder `{{ latest_teasers(…) }}`) durch einen
+Link auf den Blog ersetzen, Links auf Monatsarchive auf `blog/posts/` umbiegen. Die
+Quelle bleibt unverändert; nach Prüfung mit `plan` wird der alte Ordner durch den
+neuen ersetzt.
+
+## Diagramme ohne Internet
+
+Zensical lädt die Mermaid-Bibliothek beim Anzeigen eines Diagramms aus dem
+Internet, außer sie ist auf der Seite schon geladen. Mit `zensical.mermaid_js` in
+`config.yaml` zeigt der Publisher auf eine lokale `mermaid.min.js` (aus dem
+npm-Paket `mermaid`, MIT-Lizenz). Er kopiert sie nur in Websites, die Diagramme
+enthalten (`_zensical-publisher/mermaid.min.js`), und bindet sie über
+`extra_javascript` ein; der Browser fragt dann nichts mehr im Internet an. Eine
+neue Fassung der Datei führt beim nächsten Lauf zum Neubau. `validate` meldet, ob
+die Datei fehlt oder nicht gesetzt ist. Die Installation (Schritt 6) lädt die Datei
+in einer festen Version herunter.
 
 ## Dateilisten
 
@@ -251,7 +300,8 @@ Ordner hinweg, `{a,b}` als Alternativen, ohne Groß-/Kleinschreibung. `exclude` 
 mehrfach vorkommen. `..` ist erlaubt, solange der Pfad im Bereich bleibt; absolute
 Pfade und Pfade aus dem Bereich heraus werden gemeldet und ergeben eine leere Liste.
 Verknüpfungen werden schon beim Kopieren nicht verfolgt. Früher erzeugte Blöcke
-(`<!-- auto-listfiles:… -->`) werden erkannt und neu erzeugt.
+(`<!-- auto-listfiles:… -->`) werden erkannt und neu erzeugt. In Code-Blöcken
+bleibt die Direktive stehen, damit Hilfeseiten sie als Beispiel zeigen können.
 
 ## Komponenten
 
@@ -263,12 +313,15 @@ Verknüpfungen werden schon beim Kopieren nicht verfolgt. Früher erzeugte Blöc
 | `stage` | Quelle gefiltert in den Arbeitsordner kopieren |
 | `obsidian` | Callouts, Anhang-Links und Wikilinks übersetzen |
 | `listfiles` | `[listfiles: …]` auflösen |
+| `blog` | Blog erkennen, Datum ergänzen, Plugin nur dort einschalten |
+| `mermaid` | Mermaid-Bibliothek lokal einbinden |
+| `scaffold`, `migrate_blog` | `new` aus der Vorlage, Blog-Umstieg vom Vorgängerprojekt |
 | `siteconfig` | `zensical.toml` aus Vorgaben, Eintrag und `_site.yml` erzeugen |
 | `access` | `web.config` aus `read_groups` erzeugen (austauschbar) |
 | `build` | `zensical build` aufrufen, Warnungen einsammeln |
 | `publish` | Versionsordner, Umschalten, Rollback, Löschschutz |
 | `state`, `runtime`, `logs`, `alerts` | Zustand, Sperre gegen parallele Läufe, Logs, Alarme |
-| `runner`, `cli` | `validate`, `plan`, `run` (später `serve`, `new`, `rollback`) |
+| `runner`, `cli` | `validate`, `plan`, `run`, `new`, `migrate-blog` (später `serve`, `rollback`) |
 
 Exit-Codes: 0 = alles in Ordnung, 1 = Warnungen, 2 = einzelne Websites nicht
 veröffentlicht, 3 = Lauf abgebrochen.
@@ -291,7 +344,7 @@ Build-Warnungen.
 | 2. Kern ✅ | config, stage, siteconfig, build, publish, runner; `validate`, `plan`, `run` für `folder` |
 | 3. Inhalte ✅ | `listfiles` und `obsidian` mit Tests |
 | 4. Robustheit ✅ | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
-| 5. Vorlage und Blog | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin |
-| 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung) |
+| 5. Vorlage und Blog ✅ | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin, `migrate-blog` |
+| 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung); Mermaid-Datei bei der Installation bereitstellen |
 | 7. Portal | Bereiche, Zeitpläne, Veröffentlichen, Vorschau, Rollback, Verlauf |
 | 8. Umstieg | Import vorhandener Bereiche, Parallelbetrieb, Altlösung abschalten |

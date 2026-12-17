@@ -33,6 +33,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/zensical_publisher"]
+exclude = ["**/.markdownlint.yaml"]
 
 [tool.ruff]
 line-length = 100

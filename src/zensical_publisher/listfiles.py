@@ -225,23 +225,50 @@ def render(md_rel: str, all_files: Sequence[str], spec_text: str) -> tuple[str, 
     return "\n".join(lines), entries is not None
 
 
+FENCE = re.compile(r"^[ \t>]*(?P<fence>`{3,}|~{3,})")
+
+
+def _segments(text: str) -> list[tuple[bool, str]]:
+    """Text in Abschnitte ``(ist_code, text)`` zerlegen; Code-Blöcke bleiben unberührt."""
+    segments: list[tuple[bool, list[str]]] = [(False, [])]
+    fence: str | None = None
+    for line in text.split("\n"):
+        match = FENCE.match(line)
+        if fence is None and match:
+            fence = match["fence"][0] * 3
+            segments.append((True, [line]))
+        elif fence is not None:
+            segments[-1][1].append(line)
+            if match and match["fence"].startswith(fence):
+                fence = None
+                segments.append((False, []))
+        else:
+            segments[-1][1].append(line)
+    return [(code, "\n".join(lines)) for code, lines in segments if lines]
+
+
 def expand(text: str, md_rel: str, all_files: Sequence[str]) -> Result:
-    """Ersetzt alle Direktiven (und alte erzeugte Blöcke) in ``text``."""
+    """Ersetzt alle Direktiven (und alte erzeugte Blöcke) außerhalb von Code-Blöcken."""
     if "listfiles" not in text:
         return Result(text)
     result = Result(text)
+    parts: list[str] = []
+    offset = 0
+    for is_code, chunk in _segments(text):
 
-    def replace(match: re.Match[str]) -> str:
-        spec = match.group("spec") or match.group("legacy")
-        block, valid = render(md_rel, all_files, spec)
-        if not valid:
-            line = text.count("\n", 0, match.start()) + 1
-            result.findings.append(
-                Finding(md_rel, line, f"listfiles: Pfad verlässt den Bereich: {spec}")
-            )
-        return block
+        def replace(match: re.Match[str], start: int = offset) -> str:
+            spec = match.group("spec") or match.group("legacy")
+            block, valid = render(md_rel, all_files, spec)
+            if not valid:
+                line = text.count("\n", 0, start + match.start()) + 1
+                result.findings.append(
+                    Finding(md_rel, line, f"listfiles: Pfad verlässt den Bereich: {spec}")
+                )
+            return block
 
-    result.text = DIRECTIVE.sub(replace, text)
+        parts.append(chunk if is_code else DIRECTIVE.sub(replace, chunk))
+        offset += len(chunk) + 1
+    result.text = "\n".join(parts)
     return result
 
 

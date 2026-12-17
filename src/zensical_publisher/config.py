@@ -50,6 +50,8 @@ class ZensicalSettings(_Strict):
     """TOML-Datei mit Vorgaben für alle Websites (Abschnitt ``[project]`` wie zensical.toml)."""
     base_url: str | None = None
     """Adresse der IIS-Site; ``site_url`` einer Website ist ``base_url/slug/``."""
+    mermaid_js: Path | None = None
+    """Lokale ``mermaid.min.js``: Diagramme laden dann nichts aus dem Internet."""
 
 
 class PublishSettings(_Strict):
@@ -206,11 +208,13 @@ def parse_config(data: object, base_dir: Path) -> Config:
     except ValidationError as exc:
         raise ConfigError("Konfiguration fehlerhaft:\n" + _format_error(exc)) from exc
     defaults_file = config.zensical.defaults_file
+    mermaid_js = config.zensical.mermaid_js
     return config.model_copy(
         update={
             "zensical": config.zensical.model_copy(
                 update={
-                    "defaults_file": _resolve(base_dir, defaults_file) if defaults_file else None
+                    "defaults_file": _resolve(base_dir, defaults_file) if defaults_file else None,
+                    "mermaid_js": _resolve(base_dir, mermaid_js) if mermaid_js else None,
                 }
             ),
             "publish": config.publish.model_copy(

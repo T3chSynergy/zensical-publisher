@@ -1,0 +1,66 @@
+# Prüfungen für jeden Commit (lokal) und jeden Pull Request (GitHub Actions).
+# Typprüfung (mypy) und Tests (pytest) laufen im eigenen Job "Python" in
+# .github/workflows/pr-checks.yml, weil sie die Projekt-Abhängigkeiten brauchen.
+# Versionen aktualisieren: pre-commit autoupdate
+repos:
+  # Allgemeine Datei-Hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-case-conflict
+      - id: check-merge-conflict
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=no]
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+
+  # Python: Linter und Formatierung (Regeln in pyproject.toml)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+        args: [--check]
+
+  # Markdown
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.2
+    hooks:
+      - id: markdownlint-cli2
+
+  # YAML
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args: [--strict]
+
+  # GitHub-Actions-Workflows
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # Versehentlich eingecheckte Geheimnisse
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+
+  # Neutralität: keine Hinweise auf die Organisation (Begriffsliste bleibt lokal,
+  # siehe CLAUDE.md). Ohne .neutral-terms.txt wird die Prüfung übersprungen.
+  - repo: local
+    hooks:
+      - id: neutral
+        name: Neutralitätsprüfung
+        entry: python scripts/check_neutral.py
+        language: system
+        pass_filenames: false
+        always_run: true

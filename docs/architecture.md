@@ -1,0 +1,197 @@
+# Architektur
+
+Dieses Dokument beschreibt, wie zensical-publisher aufgebaut ist und betrieben
+werden soll (Stand: Dezember 2026). Es ist zugleich der Fahrplan: Teile, die noch
+nicht umgesetzt sind, stehen unter [Umsetzung in Schritten](#umsetzung-in-schritten).
+
+## Ziel in einem Satz
+
+Fachbereiche pflegen Markdown-Dateien auf dem Fileserver; zensical-publisher baut
+daraus zeitgesteuert oder auf Knopfdruck mit [Zensical](https://zensical.org)
+statische Websites und veröffentlicht sie in einer IIS-Site, je Bereich nur für
+die zuständigen Gruppen lesbar.
+
+## Grundprinzipien
+
+1. **Der Fileserver bleibt führend.** Autoren arbeiten nur dort. Der Publisher
+   schreibt nie in die Quelle; alles Erzeugte entsteht im Arbeitsordner.
+2. **Zensical ergänzen statt nachbauen.** Blog, Tags, Suche und Offline-Modus
+   bringt Zensical selbst mit. Eigener Code nur für Dateilisten, Obsidian-Übersetzung,
+   Konfiguration, Ablauf und Betrieb.
+3. **Lieber nichts veröffentlichen als kaputt veröffentlichen.** Schlägt der Build
+   fehl, ist die Quelle leer oder nicht erreichbar, oder würden ungewöhnlich viele
+   Seiten verschwinden, bleibt die veröffentlichte Website unverändert und es gibt
+   einen Alarm.
+
+## Überblick
+
+```text
+Fileserver (SMB)                 zensical-publisher                          IIS-Site "wissen"
+\\fs01\Wissen\Vertrieb   ──►  1. config.yaml (+ Bereiche aus dem Portal)
+\\fs01\Wissen\Technik\*  ──►  2. Quellordner ermitteln (folder | subfolders)
+                              3. Fingerabdruck: geändert? sonst überspringen
+                              4. Quelle gefiltert in Arbeitsordner kopieren
+                              5. Obsidian übersetzen, Dateilisten auflösen
+                              6. zensical.toml und web.config erzeugen
+                              7. zensical build
+                              8. prüfen: Build ok, index.html, Löschschutz
+                              9. in Versionsordner kopieren, umschalten ───────►  /vertrieb/
+                             10. Verlauf, Log, Warnungen, Exit-Code
+```
+
+### Zwei Modi je Quellordner
+
+| Modus | Verhalten |
+| --- | --- |
+| `folder` | Ein Ordner wird genau eine Website. |
+| `subfolders` | Jeder Unterordner der ersten Ebene wird eine eigene Website. Neue Ordner werden automatisch zu neuen Websites. |
+
+## Konfiguration (Entwurf)
+
+```yaml
+zensical:
+  defaults_file: zensical.defaults.toml   # Vorgaben für alle Websites
+  base_url: https://wissen.firma.local     # {slug} wird angehängt
+
+publish:
+  root: \\web01\wissen                     # Wurzel der IIS-Site
+  keep_releases: 3                         # Versionen für Rollback
+
+defaults:
+  ignore: [".obsidian", ".trash", "*.tmp", "~$*"]
+  max_delete_ratio: 0.3       # mehr als 30 % der Seiten weg → nicht veröffentlichen
+  delete_guard_min_files: 10
+  strict: false               # true: Build-Warnungen (z. B. tote Links) blockieren
+
+sites:
+  - name: "Vertrieb – Handbuch"
+    path: \\fs01\Wissen\Vertrieb
+    mode: folder
+    slug: vertrieb
+    read_groups: ["FIRMA\\Wissen-Vertrieb-Lesen"]
+  - name: "{subfolder}"
+    path: \\fs01\Wissen\Technik
+    mode: subfolders
+    read_groups: ["FIRMA\\Wissen-Technik-Lesen"]
+```
+
+Ein Bereich darf in seiner Quelle eine kleine `_site.yml` mitbringen (Titel,
+Beschreibung, Navigation, Blog an/aus). Erlaubt ist nur eine Positivliste von
+Schlüsseln, damit Autoren nichts am Betrieb ändern können.
+
+## Veröffentlichen ohne halbfertige Seiten
+
+Direktes Spiegeln in den ausgelieferten Ordner zeigt während der Kopie eine
+Mischung aus alten und neuen Seiten und hinterlässt bei einem Abbruch einen
+kaputten Stand. Weil Zensical die Navigation in jede Seite schreibt, ändert sich
+ohnehin fast jede Datei. Deshalb:
+
+```text
+\\web01\wissen\vertrieb\                              ← ausgelieferte Website
+\\web01\wissen\_releases\vertrieb\2026-12-17_0600\    ← fertiger Build
+```
+
+1. Build vollständig in einen neuen Versionsordner kopieren und prüfen.
+2. Umschalten durch zwei Umbenennungen (Millisekunden statt Minuten).
+3. Die letzten Versionen bleiben liegen; Rollback ist ein Umbenennen.
+4. Gelingt das Umbenennen nicht (Datei gesperrt), Rückfall auf Spiegeln mit Warnung.
+
+Alternativ kann der Publisher direkt auf dem Webserver laufen und lokal schreiben.
+
+## Zugriffsschutz
+
+Jeder Bereich hat `read_groups`. Der Publisher erzeugt daraus bei jedem Build eine
+`web.config` mit IIS-URL-Autorisierung:
+
+```xml
+<configuration>
+  <system.webServer>
+    <security>
+      <authorization>
+        <add accessType="Allow" roles="FIRMA\Wissen-Vertrieb-Lesen" />
+      </authorization>
+    </security>
+  </system.webServer>
+</configuration>
+```
+
+- Die Regeln sind versioniert, im Portal sichtbar und wechseln beim Umschalten
+  zusammen mit dem Inhalt.
+- In der Wurzel der Site entfernt der Admin einmalig die Standardregel „alle
+  dürfen“. Fehlt in einem Bereich die `web.config`, ist er gesperrt, nicht offen.
+  Der Publisher prüft vor dem Umschalten, dass sie vorhanden und gültig ist.
+- Schutz gilt immer für eine ganze Website: Ihr Suchindex enthält den Text aller
+  Seiten.
+- Der Baustein, der Rechte setzt, ist austauschbar. Falls NTFS-Rechte nötig
+  werden, setzt eine zweite Umsetzung sie auf jeden neuen Versionsordner.
+
+Einmalig am IIS: Rollendienst „URL-Autorisierung“ installieren; an der Site
+Windows-Authentifizierung an, anonyme Authentifizierung aus; NTFS nur grob
+(Domänen-Benutzer lesen, Dienstkonto des Publishers schreibt); Wurzel-`web.config`
+mit der Grundregel „niemand“, `_releases` gesperrt.
+
+## Autoren-Werkzeug: Obsidian
+
+Obsidian bleibt der Editor. Der Publisher übersetzt beim Bauen (nur im Arbeitsordner):
+
+- Obsidian-Callouts (`> [!note] Titel`, einklappbar mit `-`/`+`) → Zensical-Hinweisboxen,
+- eingebettete Anhänge (Bild-Link auf PDF, Word …) → normale Links; fehlt bei
+  Bildern der Beschreibungstext, gibt es eine Warnung,
+- Wikilinks (`[[Seite]]`, `[[Seite|Text]]`) als Sicherheitsnetz.
+
+`new` legt die `.obsidian`-Vorgaben an (Markdown-Links, relative Pfade, `assets`);
+Abweichungen werden gemeldet. Eine **Vorschau** baut einen Bereich unter
+`/_vorschau/<bereich>/`, ohne zu veröffentlichen. Bekannte Grenze: Auf der
+Freigabe gibt es keine Dateisperre. Ein eigener Web-Editor im Portal ist als
+spätere, optionale Ausbaustufe denkbar; die Bausteine werden dafür wiederverwendbar
+geschnitten.
+
+## Dateilisten
+
+Die Direktive `[listfiles: <glob> | sort=asc|desc | exclude=<glob> | view=tree]`
+erzeugt beim Bauen eine Liste von Links auf Dateien relativ zur Seite. Pfade
+dürfen den Bereichsordner nicht verlassen; absolute Pfade und Verknüpfungen
+(Junctions) werden abgelehnt.
+
+## Komponenten (geplant)
+
+| Modul | Aufgabe |
+| --- | --- |
+| `config` | `config.yaml` laden und prüfen (Überschneidungen, doppelte Slugs) |
+| `discovery` | Quellordner aus den Einträgen ermitteln |
+| `fingerprint` | Hash über Dateien, Konfiguration und Versionen; unverändert → kein Build |
+| `stage` | Quelle gefiltert in den Arbeitsordner kopieren |
+| `obsidian` | Callouts, Anhang-Links und Wikilinks übersetzen |
+| `listfiles` | `[listfiles: …]` auflösen |
+| `toml` | `zensical.toml` aus Vorgaben, Eintrag und `_site.yml` erzeugen |
+| `access` | `web.config` aus `read_groups` erzeugen (austauschbar) |
+| `build` | `zensical build` aufrufen, Warnungen einsammeln |
+| `publish` | Versionsordner, Umschalten, Rollback, Löschschutz |
+| `state`, `runtime`, `logs`, `alerts` | Zustand, Sperre gegen parallele Läufe, Logs, Alarme |
+| `runner`, `cli` | `validate`, `plan`, `run`, `serve`, `new`, `rollback` |
+
+Exit-Codes: 0 = alles in Ordnung, 1 = Warnungen, 2 = einzelne Websites nicht
+veröffentlicht, 3 = Lauf abgebrochen.
+
+## Portal
+
+Ein eigenes Portal (ASP.NET Core im IIS mit Windows-Anmeldung, SQLite), getrennt
+vom Portal von owui-folder-sync: Das Dienstkonto des Publishers braucht
+Schreibrechte auf dem Webserver, das von owui-folder-sync nicht, und zwei Projekte
+sollen keine Datenbank teilen. Gleiche Technik, gleiches Layout, gleiche Rollen
+(Admin, Bearbeiter je Bereich). Funktionen: Bereiche und Lesegruppen pflegen,
+Zeitpläne, „Jetzt veröffentlichen“, Vorschau, Rollback, Verlauf mit
+Build-Warnungen.
+
+## Umsetzung in Schritten
+
+| Schritt | Inhalt |
+| --- | --- |
+| 1. Gerüst | uv-Projekt, CLAUDE.md, CI, Neutralitätsprüfung, Probebau-Test |
+| 2. Kern | config, discovery, stage, toml, build, publish; `validate`, `plan`, `run` für `folder` |
+| 3. Inhalte | `listfiles` und `obsidian` mit Tests |
+| 4. Robustheit | Fingerabdruck, Löschschutz, `subfolders`, Sperre, Logs, Alarme, `access` |
+| 5. Vorlage und Blog | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin |
+| 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung) |
+| 7. Portal | Bereiche, Zeitpläne, Veröffentlichen, Vorschau, Rollback, Verlauf |
+| 8. Umstieg | Import vorhandener Bereiche, Parallelbetrieb, Altlösung abschalten |

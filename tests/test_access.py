@@ -25,6 +25,9 @@ def test_lesegruppen() -> None:
     hidden = root.find("./system.webServer/security/requestFiltering/hiddenSegments/add")
     assert hidden is not None
     assert hidden.attrib["segment"] == ".publisher-release.json"
+    remove = root.find("./system.webServer/security/requestFiltering/hiddenSegments/remove")
+    assert remove is not None
+    assert remove.attrib["segment"] == ".publisher-release.json"
 
 
 def test_ohne_gruppen_alle_angemeldeten() -> None:
@@ -59,3 +62,7 @@ def test_versionen_gesperrt(tmp_path: Path) -> None:
     hidden = root.find("./system.webServer/security/requestFiltering/hiddenSegments/add")
     assert hidden is not None
     assert hidden.attrib["segment"] == "_releases"
+    # Vorher entfernen: Steht der Eintrag schon auf Ebene der Site, wäre er sonst doppelt
+    segments = root.find("./system.webServer/security/requestFiltering/hiddenSegments")
+    assert segments is not None
+    assert [e.tag for e in segments] == ["remove", "add"]

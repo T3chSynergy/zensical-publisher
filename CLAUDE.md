@@ -37,7 +37,7 @@ Einstieg: [README.md](README.md), Konzept: [docs/architecture.md](docs/architect
 | Publisher (CLI) | `src/zensical_publisher/` | Python 3.14, uv, Zensical (exakt gepinnt) |
 | Werkzeuge fürs Repo | `scripts/` | Python, nur Standardbibliothek |
 | Portal (später) | `portal/` | ASP.NET Core im IIS |
-| Installation (später) | `deploy/windows/` | Windows PowerShell 5.1 |
+| Installation | `deploy/windows/` | Windows PowerShell 5.1 ([docs/betrieb-windows.md](docs/betrieb-windows.md)) |
 
 ## Arbeitsweise
 

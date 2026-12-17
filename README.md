@@ -4,8 +4,9 @@ Markdown-Ordner vom Fileserver mit [Zensical](https://zensical.org) zu
 statischen Websites bauen und im IIS veröffentlichen, zeitgesteuert oder auf
 Knopfdruck.
 
-> **Status:** Gerüst. Konzept und Fahrplan stehen in
-> [docs/architecture.md](docs/architecture.md); die Funktionen entstehen
+> **Status:** Kern fertig (Schritt 2): Websites im Modus `folder` bauen und
+> sicher veröffentlichen. Konzept und Fahrplan stehen in
+> [docs/architecture.md](docs/architecture.md); die weiteren Funktionen entstehen
 > Schritt für Schritt in eigenen Pull Requests.
 
 ## Worum geht es?
@@ -27,6 +28,31 @@ Fileserver (SMB)                 zensical-publisher                 IIS-Site "wi
 \\fs01\Wissen\Technik\*  ──►  Dateilisten, zensical build,    ──►  /technik-a/, /technik-b/
                               prüfen, umschalten
 ```
+
+## Benutzung
+
+```bash
+cp config.example.yaml config.yaml                      # anpassen
+cp zensical.defaults.example.toml zensical.defaults.toml
+zensical-publisher --config config.yaml validate        # prüfen, nichts bauen
+zensical-publisher --config config.yaml plan            # bauen und Änderungen zeigen
+zensical-publisher --config config.yaml run             # bauen und veröffentlichen
+```
+
+| Befehl | Zweck |
+| --- | --- |
+| `validate` | Konfiguration prüfen und zusammenfassen; meldet nicht erreichbare Quellordner |
+| `plan [--site NAME]` | Bauen und mit der veröffentlichten Website vergleichen, ohne etwas zu ändern |
+| `run [--site NAME] [--allow-mass-delete]` | Bauen und veröffentlichen (Versionsordner und Umschalten) |
+| `info` | Versionen von zensical-publisher, Zensical und Python |
+
+Ohne `--config` liest das Tool die Datei aus der Umgebungsvariable
+`ZENSICAL_PUBLISHER_CONFIG`, sonst `C:\ProgramData\zensical-publisher\config.yaml`
+(unter Windows) bzw. `config.yaml` im aktuellen Ordner.
+
+Exit-Codes: 0 = alles in Ordnung, 1 = Warnungen (z. B. tote Links), 2 = mindestens
+eine Website nicht veröffentlicht (Build-Fehler, Löschschutz, Quelle fehlt),
+3 = Lauf abgebrochen (z. B. Konfiguration fehlerhaft).
 
 ## Entwicklung
 

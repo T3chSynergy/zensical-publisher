@@ -46,7 +46,7 @@ Fileserver (SMB)                 zensical-publisher                          IIS
 | `folder` | Ein Ordner wird genau eine Website. |
 | `subfolders` | Jeder Unterordner der ersten Ebene wird eine eigene Website. Neue Ordner werden automatisch zu neuen Websites. |
 
-## Konfiguration (Entwurf)
+## Konfiguration
 
 ```yaml
 zensical:
@@ -55,7 +55,11 @@ zensical:
 
 publish:
   root: \\web01\wissen                     # Wurzel der IIS-Site
+  releases_dir: _releases                  # frühere Versionen je Website
   keep_releases: 3                         # Versionen für Rollback
+
+runtime:
+  work_dir: work                           # Arbeitsordner, relativ zur Konfiguration
 
 defaults:
   ignore: [".obsidian", ".trash", "*.tmp", "~$*"]
@@ -74,6 +78,16 @@ sites:
     mode: subfolders
     read_groups: ["FIRMA\\Wissen-Technik-Lesen"]
 ```
+
+Vollständiges Beispiel mit Kommentaren: [config.example.yaml](../config.example.yaml),
+Vorgaben für Zensical: [zensical.defaults.example.toml](../zensical.defaults.example.toml).
+`site_name`, `site_url`, `docs_dir` und `site_dir` setzt immer der Publisher.
+`read_groups`, der Modus `subfolders` und `_site.yml` kommen mit späteren Schritten.
+
+Regeln, die `validate` prüft: `slug` aus Kleinbuchstaben, Ziffern und `-`, nicht
+reserviert (`_releases`, `_vorschau`, `assets`, `search`) und eindeutig; Namen
+eindeutig; Quellordner dürfen sich nicht überschneiden; unbekannte Schlüssel sind
+Fehler (Tippfehler fallen sofort auf).
 
 Ein Bereich darf in seiner Quelle eine kleine `_site.yml` mitbringen (Titel,
 Beschreibung, Navigation, Blog an/aus). Erlaubt ist nur eine Positivliste von
@@ -95,6 +109,18 @@ ohnehin fast jede Datei. Deshalb:
 2. Umschalten durch zwei Umbenennungen (Millisekunden statt Minuten).
 3. Die letzten Versionen bleiben liegen; Rollback ist ein Umbenennen.
 4. Gelingt das Umbenennen nicht (Datei gesperrt), Rückfall auf Spiegeln mit Warnung.
+
+Jede Version trägt die Datei `.publisher-release.json` mit Kennung und Zeitpunkt;
+daran erkennt der nächste Lauf, unter welchem Namen die bisherige Version abgelegt
+wird. Liefert ein neuer Build exakt dieselben Dateien wie die ausgelieferte Website,
+wird nichts veröffentlicht („unverändert“).
+
+**Löschschutz:** Würden mehr als `max_delete_ratio` der Seiten (`.html`) wegfallen
+und mindestens `delete_guard_min_files`, wird nicht veröffentlicht (Exit-Code 2).
+`run --allow-mass-delete` veröffentlicht trotzdem.
+
+`plan` läuft genauso wie `run` (kopieren, bauen, vergleichen, Löschschutz), schreibt
+aber nichts ins Ziel.
 
 Alternativ kann der Publisher direkt auf dem Webserver laufen und lokal schreiben.
 
@@ -153,7 +179,7 @@ erzeugt beim Bauen eine Liste von Links auf Dateien relativ zur Seite. Pfade
 dürfen den Bereichsordner nicht verlassen; absolute Pfade und Verknüpfungen
 (Junctions) werden abgelehnt.
 
-## Komponenten (geplant)
+## Komponenten
 
 | Modul | Aufgabe |
 | --- | --- |
@@ -163,7 +189,7 @@ dürfen den Bereichsordner nicht verlassen; absolute Pfade und Verknüpfungen
 | `stage` | Quelle gefiltert in den Arbeitsordner kopieren |
 | `obsidian` | Callouts, Anhang-Links und Wikilinks übersetzen |
 | `listfiles` | `[listfiles: …]` auflösen |
-| `toml` | `zensical.toml` aus Vorgaben, Eintrag und `_site.yml` erzeugen |
+| `siteconfig` | `zensical.toml` aus Vorgaben, Eintrag und `_site.yml` erzeugen |
 | `access` | `web.config` aus `read_groups` erzeugen (austauschbar) |
 | `build` | `zensical build` aufrufen, Warnungen einsammeln |
 | `publish` | Versionsordner, Umschalten, Rollback, Löschschutz |
@@ -187,10 +213,10 @@ Build-Warnungen.
 
 | Schritt | Inhalt |
 | --- | --- |
-| 1. Gerüst | uv-Projekt, CLAUDE.md, CI, Neutralitätsprüfung, Probebau-Test |
-| 2. Kern | config, discovery, stage, toml, build, publish; `validate`, `plan`, `run` für `folder` |
+| 1. Gerüst ✅ | uv-Projekt, CLAUDE.md, CI, Neutralitätsprüfung, Probebau-Test |
+| 2. Kern ✅ | config, stage, siteconfig, build, publish, runner; `validate`, `plan`, `run` für `folder` |
 | 3. Inhalte | `listfiles` und `obsidian` mit Tests |
-| 4. Robustheit | Fingerabdruck, Löschschutz, `subfolders`, Sperre, Logs, Alarme, `access` |
+| 4. Robustheit | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
 | 5. Vorlage und Blog | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin |
 | 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung) |
 | 7. Portal | Bereiche, Zeitpläne, Veröffentlichen, Vorschau, Rollback, Verlauf |

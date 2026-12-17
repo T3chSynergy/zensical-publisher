@@ -271,6 +271,18 @@ Link auf den Blog ersetzen, Links auf Monatsarchive auf `blog/posts/` umbiegen. 
 Quelle bleibt unverändert; nach Prüfung mit `plan` wird der alte Ordner durch den
 neuen ersetzt.
 
+## Diagramme ohne Internet
+
+Zensical lädt die Mermaid-Bibliothek beim Anzeigen eines Diagramms aus dem
+Internet, außer sie ist auf der Seite schon geladen. Mit `zensical.mermaid_js` in
+`config.yaml` zeigt der Publisher auf eine lokale `mermaid.min.js` (aus dem
+npm-Paket `mermaid`, MIT-Lizenz). Er kopiert sie nur in Websites, die Diagramme
+enthalten (`_zensical-publisher/mermaid.min.js`), und bindet sie über
+`extra_javascript` ein; der Browser fragt dann nichts mehr im Internet an. Eine
+neue Fassung der Datei führt beim nächsten Lauf zum Neubau. `validate` meldet, ob
+die Datei fehlt oder nicht gesetzt ist. Die Installation (Schritt 6) lädt die Datei
+in einer festen Version herunter.
+
 ## Dateilisten
 
 Die Direktive steht allein in einer Zeile und wird beim Bauen durch eine Liste von
@@ -302,6 +314,7 @@ bleibt die Direktive stehen, damit Hilfeseiten sie als Beispiel zeigen können.
 | `obsidian` | Callouts, Anhang-Links und Wikilinks übersetzen |
 | `listfiles` | `[listfiles: …]` auflösen |
 | `blog` | Blog erkennen, Datum ergänzen, Plugin nur dort einschalten |
+| `mermaid` | Mermaid-Bibliothek lokal einbinden |
 | `scaffold`, `migrate_blog` | `new` aus der Vorlage, Blog-Umstieg vom Vorgängerprojekt |
 | `siteconfig` | `zensical.toml` aus Vorgaben, Eintrag und `_site.yml` erzeugen |
 | `access` | `web.config` aus `read_groups` erzeugen (austauschbar) |
@@ -332,6 +345,6 @@ Build-Warnungen.
 | 3. Inhalte ✅ | `listfiles` und `obsidian` mit Tests |
 | 4. Robustheit ✅ | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
 | 5. Vorlage und Blog ✅ | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin, `migrate-blog` |
-| 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung); prüfen, ob Diagramme (Mermaid) ohne Internet laden |
+| 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung); Mermaid-Datei bei der Installation bereitstellen |
 | 7. Portal | Bereiche, Zeitpläne, Veröffentlichen, Vorschau, Rollback, Verlauf |
 | 8. Umstieg | Import vorhandener Bereiche, Parallelbetrieb, Altlösung abschalten |

@@ -92,3 +92,10 @@ def test_blog_plugin_nur_mit_blog(tmp_path: Path) -> None:
     assert build_site_config(config, {}, name="A", slug="a", blog=True)["project"]["plugins"] == {
         "blog": {}
     }
+
+
+def test_skripte_vor_vorgaben(tmp_path: Path) -> None:
+    config = parse_config({"publish": {"root": "web"}}, tmp_path)
+    defaults = {"project": {"extra_javascript": ["eigen.js"]}}
+    data = build_site_config(config, defaults, name="A", slug="a", scripts=("m.js",))
+    assert data["project"]["extra_javascript"] == ["m.js", "eigen.js"]

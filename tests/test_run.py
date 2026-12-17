@@ -200,3 +200,33 @@ def test_vorlage_mit_blog_baut_strikt(tmp_path: Path) -> None:
     assert list((live / "blog").glob("20*/**/der-blog-ist-da/index.html"))
     hilfe = (live / "hilfe" / "5-dateien-und-listen" / "index.html").read_text("utf-8")
     assert "[listfiles: protokolle/*.pdf]" in hilfe
+
+
+def test_mermaid_ohne_internet(tmp_path: Path) -> None:
+    write(tmp_path / "mermaid.min.js", "window.mermaid = undefined;")
+    write(tmp_path / "a" / "index.md", "# A\n\n```mermaid\ngraph LR\n  A --> B\n```\n")
+    write(tmp_path / "b" / "index.md", "# B\n")
+    config = write(
+        tmp_path / "config.yaml",
+        "zensical:\n  mermaid_js: mermaid.min.js\npublish:\n  root: web\nsites:\n"
+        "  - {name: A, path: a, slug: a}\n  - {name: B, path: b, slug: b}\n",
+    )
+    code, text = cli("--config", str(config), "validate")
+    assert code == ExitCode.OK, text
+    assert "Internet" not in text
+    code, text = cli("--config", str(config), "run")
+    assert code == ExitCode.OK, text
+    web = tmp_path / "web"
+    assert (web / "a" / "_zensical-publisher" / "mermaid.min.js").is_file()
+    assert "_zensical-publisher/mermaid.min.js" in (web / "a" / "index.html").read_text("utf-8")
+    assert not (web / "b" / "_zensical-publisher").exists()
+
+
+def test_validate_meldet_fehlende_mermaid_datei(config: Path, tmp_path: Path) -> None:
+    code, text = cli("--config", str(config), "validate")
+    assert "Mermaid wird aus dem Internet geladen" in text
+    text_cfg = config.read_text("utf-8").replace("zensical:\n", "zensical:\n  mermaid_js: x.js\n")
+    write(config, text_cfg)
+    code, text = cli("--config", str(config), "validate")
+    assert code == ExitCode.ABORTED
+    assert "mermaid_js nicht gefunden" in text

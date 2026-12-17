@@ -141,6 +141,10 @@ def cmd_validate(config: Config, out: TextIO) -> ExitCode:
     out.write(f"Konfiguration in Ordnung: {len(config.sites)} Eintrag/Einträge\n")
     out.write(f"Ziel: {config.publish.root} (Versionen in {config.publish.releases_dir}, ")
     out.write(f"Zugriffsregeln: {config.publish.access})\n")
+    if config.zensical.mermaid_js is None:
+        out.write("Diagramme: Mermaid wird aus dem Internet geladen (zensical.mermaid_js fehlt)\n")
+    elif not config.zensical.mermaid_js.is_file():
+        raise ConfigError(f"zensical.mermaid_js nicht gefunden: {config.zensical.mermaid_js}")
     enabled = [s for s in config.sites if s.enabled]
     targets, problems = discover(config, enabled)
     for entry in config.sites:

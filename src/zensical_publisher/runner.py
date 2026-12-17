@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, TextIO
 
-from zensical_publisher import __version__, access, blog, content
+from zensical_publisher import __version__, access, blog, content, mermaid
 from zensical_publisher.alerts import Alert, Alerter, EventId, RecordingAlerter, Severity
 from zensical_publisher.build import run_build
 from zensical_publisher.config import Config, SiteEntry
@@ -143,7 +143,13 @@ class Runner:
     def _settings_key(self, entry: SiteEntry, defaults: dict[str, Any]) -> str:
         cfg = self.config
         return repr(
-            (entry.model_dump(mode="json"), defaults, cfg.zensical.base_url, cfg.publish.access)
+            (
+                entry.model_dump(mode="json"),
+                defaults,
+                cfg.zensical.base_url,
+                cfg.publish.access,
+                mermaid.version_key(cfg.zensical.mermaid_js),
+            )
         )
 
     def _prepare_work(self, target: Target, defaults: dict[str, Any], warnings: list[str]) -> int:
@@ -160,6 +166,13 @@ class Runner:
         has_blog = blog.has_blog(work / "docs")
         if has_blog:
             warnings += [str(f) for f in blog.prepare(work / "docs").findings]
+        scripts: tuple[str, ...] = ()
+        script = self.config.zensical.mermaid_js
+        if script and mermaid.uses_mermaid(work / "docs"):
+            if script.is_file():
+                scripts = (mermaid.install(work / "docs", script),)
+            else:
+                warnings.append(f"zensical.mermaid_js fehlt ({script}), Diagramme laden online")
         site_config = build_site_config(
             self.config,
             defaults,
@@ -167,6 +180,7 @@ class Runner:
             slug=target.slug,
             description=target.entry.description,
             blog=has_blog,
+            scripts=scripts,
         )
         write_site_config(work / "zensical.toml", site_config)
         return staged.files

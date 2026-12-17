@@ -64,6 +64,7 @@ def build_site_config(  # noqa: PLR0913 - alles nach * sind benannte Angaben je 
     slug: str,
     description: str | None = None,
     blog: bool = False,
+    scripts: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     without_blog, blog_settings = blog_plugin.plugin_config(defaults)
     data: dict[str, Any] = dict(_substitute(without_blog, {"name": name, "slug": slug}))
@@ -72,6 +73,8 @@ def build_site_config(  # noqa: PLR0913 - alles nach * sind benannte Angaben je 
         plugins = dict(project.get("plugins", {}))
         plugins["blog"] = blog_settings or {}
         project["plugins"] = plugins
+    if scripts:
+        project["extra_javascript"] = [*scripts, *project.get("extra_javascript", [])]
     project["site_name"] = name
     if description is not None:
         project["site_description"] = description

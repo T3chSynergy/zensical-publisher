@@ -119,7 +119,7 @@ def _json(value: str | None) -> Any:
     return None if value is None else json.loads(value)
 
 
-def _area_data(row: sqlite3.Row) -> dict[str, Any]:
+def area_data(row: sqlite3.Row) -> dict[str, Any]:
     data: dict[str, Any] = {
         "name": row["name"],
         "path": row["path"],
@@ -169,7 +169,7 @@ def merge_areas(config: Config, conn: sqlite3.Connection) -> Areas:
     for row in conn.execute("SELECT * FROM areas WHERE enabled = 1 ORDER BY id"):
         label = f"Bereich {row['name']!r} (ID {row['id']})"
         try:
-            entry = SiteEntry.model_validate(_area_data(row))
+            entry = SiteEntry.model_validate(area_data(row))
             merged = Config.model_validate(base | {"sites": (*result.config.sites, entry)})
         except ValidationError as exc:
             result.errors += [f"{label}: {e}" for e in _errors(exc)]

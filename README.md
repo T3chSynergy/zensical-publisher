@@ -4,8 +4,8 @@ Markdown-Ordner vom Fileserver mit [Zensical](https://zensical.org) zu
 statischen Websites bauen und im IIS veröffentlichen, zeitgesteuert oder auf
 Knopfdruck.
 
-> **Status:** Kern fertig (Schritt 2): Websites im Modus `folder` bauen und
-> sicher veröffentlichen. Konzept und Fahrplan stehen in
+> **Status:** Schritte 1–3 fertig: Websites im Modus `folder` bauen und sicher
+> veröffentlichen, mit Dateilisten und Übersetzung von Obsidian-Schreibweisen. Konzept und Fahrplan stehen in
 > [docs/architecture.md](docs/architecture.md); die weiteren Funktionen entstehen
 > Schritt für Schritt in eigenen Pull Requests.
 

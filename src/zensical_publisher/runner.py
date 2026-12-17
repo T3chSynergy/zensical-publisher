@@ -7,10 +7,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TextIO
 
-from zensical_publisher import __version__
+from zensical_publisher import __version__, content
 from zensical_publisher.build import run_build
 from zensical_publisher.config import Config, SiteEntry
 from zensical_publisher.exitcodes import ExitCode
+from zensical_publisher.obsidian import check_settings
 from zensical_publisher.publish import (
     Diff,
     PublishError,
@@ -99,6 +100,8 @@ class Runner:
             staged = stage(site.path, work / "docs", cfg.site_value(site, "ignore"))
             warnings += [f"Verknüpfung übersprungen: {p}" for p in staged.skipped_links]
             warnings += [f"Nicht lesbar: {p}" for p in staged.unreadable]
+            warnings += check_settings(site.path)
+            warnings += [str(f) for f in content.transform(work / "docs")]
             write_site_config(work / "zensical.toml", build_site_config(cfg, site, defaults))
         except (StageError, SiteConfigError, OSError) as exc:
             return SiteResult(site, Status.FAILED, str(exc), warnings)

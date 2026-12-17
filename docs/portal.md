@@ -74,7 +74,8 @@ Publishers (`svc-publisher`) und eigener `portal.db`. So braucht keines der beid
 Portale die Rechte des anderen. Entschlüsselt die Site Kerberos-Tickets mit dem
 Konto des anderen App-Pools (`useAppPoolCredentials`), kann dieser App-Pool sie
 nicht lesen; für den Pfad des Portals wird dann NTLM verwendet. Die Installation
-folgt mit Schritt 7c.
+übernimmt `Install-ZpPortal.ps1`
+([betrieb-windows.md](betrieb-windows.md#portal-installieren)).
 
 ## Entwicklung
 

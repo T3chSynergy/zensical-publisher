@@ -445,3 +445,51 @@ def with_areas(config: Config) -> Areas:
         return Areas(config)
     with connect(config.portal.database) as conn:
         return merge_areas(config, conn)
+
+
+def _valid_time(value: str) -> bool:
+    try:
+        datetime.strptime(value, "%H:%M")
+    except ValueError:
+        return False
+    return len(value) == len("HH:MM")
+
+
+def ensure_full_schedule(
+    conn: sqlite3.Connection, times: Sequence[str], *, enabled: bool, user: str
+) -> bool:
+    """Zeitpläne für alle Websites anlegen, falls es noch keinen gibt.
+
+    Für den Umzug der Windows-Aufgabe "Veroeffentlichen" ins Portal: je Uhrzeit ein
+    täglicher Zeitplan. Gibt ``True`` zurück, wenn Zeitpläne angelegt wurden.
+    """
+    bad = [t for t in times if not _valid_time(t)]
+    if bad or not times:
+        raise PortalError(f"Uhrzeit ungültig: {', '.join(bad) or '(keine)'}; erwartet HH:MM")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("SELECT 1 FROM schedules WHERE area_id IS NULL").fetchone():
+            conn.execute("ROLLBACK")
+            return False
+        stamp = now()
+        for time in dict.fromkeys(times):
+            conn.execute(
+                "INSERT INTO schedules (area_id, time, weekdays, enabled, created_at, "
+                "updated_at, updated_by) VALUES (NULL, ?, 127, ?, ?, ?, ?)",
+                (time, int(enabled), stamp, stamp, user),
+            )
+            details = {
+                "target": "alle Websites",
+                "time": time,
+                "weekdays": "täglich",
+                "enabled": enabled,
+            }
+            conn.execute(
+                "INSERT INTO audit (at, user, area_id, action, details) VALUES (?, ?, NULL, ?, ?)",
+                (stamp, user, "schedule.create", json.dumps(details, ensure_ascii=False)),
+            )
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return True

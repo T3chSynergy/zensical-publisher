@@ -164,3 +164,18 @@ def test_waechter(db: Path, tmp_path: Path) -> None:
     assert len(problems) == 1
     assert "wartet seit" in problems[0]
     assert {a.event_id for a in alerter.alerts} == {EventId.SCHEDULER_PROBLEM}
+
+
+def test_zeitplan_aus_der_aufgabenplanung(db: Path) -> None:
+    with portal.connect(db) as conn:
+        with pytest.raises(portal.PortalError, match="ungültig"):
+            portal.ensure_full_schedule(conn, ["25:00"], enabled=True, user="admin")
+        times = ["05:00", "13:30", "05:00"]
+        assert portal.ensure_full_schedule(conn, times, enabled=False, user="a")
+        assert not portal.ensure_full_schedule(conn, ["06:00"], enabled=True, user="a")
+        rows = conn.execute(
+            "SELECT time, weekdays, enabled FROM schedules WHERE area_id IS NULL ORDER BY time"
+        ).fetchall()
+        audit = conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'schedule.create'")
+        assert [tuple(r) for r in rows] == [("05:00", 127, 0), ("13:30", 127, 0)]
+        assert audit.fetchone()[0] == 2

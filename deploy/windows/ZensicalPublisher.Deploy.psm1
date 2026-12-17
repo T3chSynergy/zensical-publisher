@@ -21,6 +21,8 @@ $script:TaskPath = '\zensical-publisher\'
 $script:RunTaskName = 'Veroeffentlichen'
 $script:PlanTaskName = 'Probelauf'
 $script:SiteName = 'wissen'
+$script:WatchTaskName = 'Ueberwachung'
+$script:PortalAppPool = 'zensical-publisher-portal'
 
 $script:SidSystem = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-18'
 $script:SidAdministrators = New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-32-544'
@@ -34,13 +36,15 @@ function Get-ZpDefault {
     [OutputType([pscustomobject])]
     param()
     [pscustomobject]@{
-        InstallDir   = $script:DefaultInstallDir
-        DataDir      = $script:DefaultDataDir
-        EventSource  = $script:EventSource
-        TaskPath     = $script:TaskPath
-        RunTaskName  = $script:RunTaskName
-        PlanTaskName = $script:PlanTaskName
-        SiteName     = $script:SiteName
+        InstallDir    = $script:DefaultInstallDir
+        DataDir       = $script:DefaultDataDir
+        EventSource   = $script:EventSource
+        TaskPath      = $script:TaskPath
+        RunTaskName   = $script:RunTaskName
+        PlanTaskName  = $script:PlanTaskName
+        SiteName      = $script:SiteName
+        WatchTaskName = $script:WatchTaskName
+        PortalAppPool = $script:PortalAppPool
     }
 }
 

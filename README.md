@@ -4,8 +4,9 @@ Markdown-Ordner vom Fileserver mit [Zensical](https://zensical.org) zu
 statischen Websites bauen und im IIS veröffentlichen, zeitgesteuert oder auf
 Knopfdruck.
 
-> **Status:** Schritte 1–3 fertig: Websites im Modus `folder` bauen und sicher
-> veröffentlichen, mit Dateilisten und Übersetzung von Obsidian-Schreibweisen. Konzept und Fahrplan stehen in
+> **Status:** Schritte 1–4 fertig: Websites bauen und sicher veröffentlichen
+> (`folder` und `subfolders`), mit Dateilisten, Obsidian-Übersetzung, Lesegruppen,
+> Fingerabdruck, Sperre, Logs und Alarmen. Konzept und Fahrplan stehen in
 > [docs/architecture.md](docs/architecture.md); die weiteren Funktionen entstehen
 > Schritt für Schritt in eigenen Pull Requests.
 
@@ -41,9 +42,9 @@ zensical-publisher --config config.yaml run             # bauen und veröffentli
 
 | Befehl | Zweck |
 | --- | --- |
-| `validate` | Konfiguration prüfen und zusammenfassen; meldet nicht erreichbare Quellordner |
+| `validate` | Konfiguration prüfen und zusammenfassen; zeigt die Websites aus `subfolders` und meldet nicht erreichbare Quellordner |
 | `plan [--site NAME]` | Bauen und mit der veröffentlichten Website vergleichen, ohne etwas zu ändern |
-| `run [--site NAME] [--allow-mass-delete]` | Bauen und veröffentlichen (Versionsordner und Umschalten) |
+| `run [--site NAME] [--allow-mass-delete] [--force]` | Bauen und veröffentlichen (Versionsordner und Umschalten); unveränderte Quellen werden übersprungen, außer mit `--force` |
 | `info` | Versionen von zensical-publisher, Zensical und Python |
 
 Ohne `--config` liest das Tool die Datei aus der Umgebungsvariable
@@ -52,7 +53,7 @@ Ohne `--config` liest das Tool die Datei aus der Umgebungsvariable
 
 Exit-Codes: 0 = alles in Ordnung, 1 = Warnungen (z. B. tote Links), 2 = mindestens
 eine Website nicht veröffentlicht (Build-Fehler, Löschschutz, Quelle fehlt),
-3 = Lauf abgebrochen (z. B. Konfiguration fehlerhaft).
+3 = Lauf abgebrochen (z. B. Konfiguration fehlerhaft oder ein anderer Lauf aktiv).
 
 ## Entwicklung
 

@@ -12,15 +12,26 @@ from pathlib import Path
 from typing import TextIO
 
 from zensical_publisher import __version__
-from zensical_publisher.config import Config, ConfigError, load_config
+from zensical_publisher.alerts import (
+    Alert,
+    Alerter,
+    EventId,
+    Severity,
+    default_alerter,
+)
+from zensical_publisher.config import Config, ConfigError, Mode, load_config
+from zensical_publisher.discovery import discover
 from zensical_publisher.exitcodes import ExitCode
+from zensical_publisher.logs import setup_logging
 from zensical_publisher.runner import (
     Options,
     Runner,
+    SiteResult,
     UnknownSiteError,
     exit_code,
     print_report,
 )
+from zensical_publisher.runtime import LOCK_FILE, LockError, RunLock
 from zensical_publisher.siteconfig import SiteConfigError, load_defaults
 
 CONFIG_ENV = "ZENSICAL_PUBLISHER_CONFIG"
@@ -66,6 +77,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="auch veröffentlichen, wenn der Löschschutz anschlägt",
     )
+    run.add_argument(
+        "--force",
+        action="store_true",
+        help="auch bauen, wenn sich die Quelle seit dem letzten Lauf nicht geändert hat",
+    )
     return parser
 
 
@@ -78,20 +94,65 @@ def cmd_info(out: TextIO) -> ExitCode:
 
 def cmd_validate(config: Config, out: TextIO) -> ExitCode:
     load_defaults(config.zensical.defaults_file)
-    out.write(f"Konfiguration in Ordnung: {len(config.sites)} Website(s)\n")
-    out.write(f"Ziel: {config.publish.root} (Versionen in {config.publish.releases_dir})\n")
-    code = ExitCode.OK
-    for site in config.sites:
-        state = "" if site.enabled else " [ausgeschaltet]"
-        reachable = site.path.is_dir()
-        out.write(f"- {site.name} ({site.slug}){state}\n    Quelle: {site.path}")
-        out.write("\n" if reachable else "  ← nicht erreichbar\n")
-        if not reachable and site.enabled:
-            code = ExitCode.WARNINGS
+    out.write(f"Konfiguration in Ordnung: {len(config.sites)} Eintrag/Einträge\n")
+    out.write(f"Ziel: {config.publish.root} (Versionen in {config.publish.releases_dir}, ")
+    out.write(f"Zugriffsregeln: {config.publish.access})\n")
+    enabled = [s for s in config.sites if s.enabled]
+    targets, problems = discover(config, enabled)
+    for entry in config.sites:
+        state = "" if entry.enabled else " [ausgeschaltet]"
+        groups = ", ".join(entry.read_groups) or "alle angemeldeten Benutzer"
+        out.write(f"- {entry.name} ({entry.mode}){state}\n    Quelle: {entry.path}\n")
+        out.write(f"    Lesen: {groups}\n")
+        for target in (t for t in targets if t.entry is entry):
+            if entry.mode is Mode.SUBFOLDERS:
+                out.write(f"    → {target.name} ({target.slug})\n")
+        for problem in (p for p in problems if p.entry is entry):
+            out.write(f"    ! {problem.label}: {problem.message}\n")
+    return ExitCode.WARNINGS if problems else ExitCode.OK
+
+
+_SUMMARY = {
+    ExitCode.OK: (Severity.INFO, EventId.RUN_OK, "Lauf erfolgreich"),
+    ExitCode.WARNINGS: (Severity.WARNING, EventId.RUN_WARNINGS, "Lauf mit Warnungen"),
+    ExitCode.PARTIAL_FAILURE: (
+        Severity.ERROR,
+        EventId.RUN_FAILED,
+        "Mindestens eine Website wurde nicht veröffentlicht",
+    ),
+}
+
+
+def summarize(results: list[SiteResult], code: ExitCode) -> str:
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[str(r.status)] = counts.get(str(r.status), 0) + 1
+    detail = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
+    return f"{_SUMMARY[code][2]}: {detail or 'keine Website'}"
+
+
+def cmd_run(config: Config, options: Options, out: TextIO, alerter: Alerter) -> ExitCode:
+    setup_logging(config.runtime.log_dir, console=False)
+    try:
+        with RunLock(config.runtime.state_dir / LOCK_FILE):
+            results = Runner(config, options, out, alerter).run()
+    except LockError as exc:
+        alerter.send(Alert(Severity.WARNING, EventId.RUN_ABORTED, str(exc)))
+        out.write(f"Fehler: {exc}\n")
+        return ExitCode.ABORTED
+    print_report(results, out)
+    code = exit_code(results)
+    if not options.dry_run:
+        severity, event, _ = _SUMMARY[code]
+        alerter.send(Alert(severity, event, summarize(results, code)))
     return code
 
 
-def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    out: TextIO | None = None,
+    alerter: Alerter | None = None,
+) -> int:
     out = out or sys.stdout
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -109,11 +170,12 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         options = Options(
             dry_run=args.command == "plan",
             allow_mass_delete=getattr(args, "allow_mass_delete", False),
+            force=getattr(args, "force", False),
             site=args.site,
         )
-        results = Runner(config, options, out).run()
+        return cmd_run(config, options, out, alerter or default_alerter())
     except (ConfigError, SiteConfigError, UnknownSiteError) as exc:
         out.write(f"Fehler: {exc}\n")
+        if alerter is None and args.command == "run":
+            default_alerter().send(Alert(Severity.ERROR, EventId.RUN_ABORTED, str(exc)))
         return ExitCode.ABORTED
-    print_report(results, out)
-    return exit_code(results)

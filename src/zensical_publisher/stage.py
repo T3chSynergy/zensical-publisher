@@ -13,6 +13,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Nie aus der Quelle übernehmen: Eine web.config von Autoren könnte Zugriffsregeln aushebeln.
+ALWAYS_BLOCKED = ("web.config",)
+
 
 class StageError(Exception):
     """Quelle fehlt, ist kein Ordner oder ist leer."""
@@ -23,6 +26,7 @@ class StageResult:
     files: int = 0
     bytes: int = 0
     skipped_links: list[str] = field(default_factory=list)
+    blocked: list[str] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)
 
 
@@ -60,6 +64,9 @@ def stage(source: Path, target: Path, ignore: Sequence[str]) -> StageResult:
             if is_ignored(entry.name, ignore):
                 continue
             rel = Path(entry.path).relative_to(source).as_posix()
+            if is_ignored(entry.name, ALWAYS_BLOCKED):
+                result.blocked.append(rel)
+                continue
             if _is_link(entry):
                 result.skipped_links.append(rel)
                 continue

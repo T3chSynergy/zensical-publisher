@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import write
+from zensical_publisher.alerts import EventId, RecordingAlerter
 from zensical_publisher.cli import main
 from zensical_publisher.exitcodes import ExitCode
+from zensical_publisher.runtime import LOCK_FILE, RunLock
 
 
 @pytest.fixture
@@ -27,9 +29,9 @@ sites:
     )
 
 
-def cli(*args: str) -> tuple[int, str]:
+def cli(*args: str, alerter: RecordingAlerter | None = None) -> tuple[int, str]:
     out = io.StringIO()
-    code = main(list(args), out=out)
+    code = main(list(args), out=out, alerter=alerter or RecordingAlerter())
     return code, out.getvalue()
 
 
@@ -51,7 +53,10 @@ def test_run_und_erneuter_lauf(config: Path, tmp_path: Path, source: Path) -> No
 
     code, text = cli("--config", str(config), "run")
     assert code == ExitCode.OK, text
-    assert "unverändert" in text
+    assert "Quelle unverändert" in text
+    code, text = cli("--config", str(config), "run", "--force")
+    assert code == ExitCode.OK, text
+    assert "Website ist bereits aktuell" in text
 
     write(source / "neu.md", "# Neu\n")
     code, text = cli("--config", str(config), "run", "--site", "Vertrieb")
@@ -99,7 +104,7 @@ def test_quelle_fehlt(config: Path, source: Path) -> None:
 def test_validate_und_fehler(config: Path, tmp_path: Path) -> None:
     code, text = cli("--config", str(config), "validate")
     assert code == ExitCode.OK
-    assert "1 Website(s)" in text
+    assert "1 Eintrag/Einträge" in text
     code, text = cli("--config", str(config), "plan", "--site", "gibtsnicht")
     assert code == ExitCode.ABORTED
     assert "nicht konfiguriert" in text
@@ -123,3 +128,56 @@ def test_obsidian_und_dateilisten(config: Path, source: Path, tmp_path: Path) ->
     assert ">Zur Startseite</a>" in html
     assert html.count('href="../anhang.pdf"') == 2  # Anhang-Link und Dateiliste
     assert seite.read_text(encoding="utf-8") == original  # Quelle unverändert
+
+
+def test_zugriffsregeln_und_alarme(config: Path, tmp_path: Path) -> None:
+    config.write_text(
+        config.read_text("utf-8") + "    read_groups: ['FIRMA\\Wissen-Vertrieb-Lesen']\n", "utf-8"
+    )
+    alerts = RecordingAlerter()
+    code, text = cli("--config", str(config), "run", alerter=alerts)
+    assert code == ExitCode.OK, text
+    web = tmp_path / "web"
+    assert 'roles="FIRMA\\Wissen-Vertrieb-Lesen"' in (web / "vertrieb" / "web.config").read_text(
+        "utf-8"
+    )
+    assert "_releases" in (web / "_releases" / "web.config").read_text("utf-8")
+    assert [a.event_id for a in alerts.alerts] == [EventId.RUN_OK]
+
+
+def test_unterordner_modus(tmp_path: Path) -> None:
+    for name in ["Anlage A", "Anlage B"]:
+        write(tmp_path / "technik" / name / "index.md", f"# {name}\n")
+    config = write(
+        tmp_path / "config.yaml",
+        "publish:\n  root: web\nsites:\n"
+        "  - name: 'Technik – {subfolder}'\n    path: technik\n    mode: subfolders\n",
+    )
+    code, text = cli("--config", str(config), "run")
+    assert code == ExitCode.OK, text
+    assert (tmp_path / "web" / "anlage-a" / "index.html").is_file()
+    assert (tmp_path / "web" / "anlage-b" / "index.html").is_file()
+    code, text = cli("--config", str(config), "plan", "--site", "anlage-b")
+    assert code == ExitCode.OK, text
+    assert "[anlage-a]" not in text
+    code, text = cli("--config", str(config), "validate")
+    assert "→ Technik – Anlage A (anlage-a)" in text
+
+
+def test_paralleler_lauf_wird_abgewiesen(config: Path, tmp_path: Path) -> None:
+    alerts = RecordingAlerter()
+    with RunLock(tmp_path / "state" / LOCK_FILE):
+        code, text = cli("--config", str(config), "run", alerter=alerts)
+    assert code == ExitCode.ABORTED
+    assert "anderer Lauf" in text
+    assert [a.event_id for a in alerts.alerts] == [EventId.RUN_ABORTED]
+    assert not (tmp_path / "web").exists()
+
+
+def test_fehlschlag_meldet_alarm(config: Path, source: Path) -> None:
+    write(source / "index.md", "# Start\n\n[kaputt](fehlt.md)\n")
+    config.write_text(config.read_text("utf-8") + "    strict: true\n", "utf-8")
+    alerts = RecordingAlerter()
+    code, _ = cli("--config", str(config), "run", alerter=alerts)
+    assert code == ExitCode.PARTIAL_FAILURE
+    assert [a.event_id for a in alerts.alerts] == [EventId.SITE_FAILED, EventId.RUN_FAILED]

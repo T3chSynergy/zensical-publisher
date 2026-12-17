@@ -13,7 +13,7 @@ from typing import Any
 
 import tomli_w
 
-from zensical_publisher.config import Config, SiteEntry
+from zensical_publisher.config import Config
 
 
 class SiteConfigError(Exception):
@@ -54,13 +54,20 @@ def site_url(base_url: str | None, slug: str) -> str | None:
     return f"{base_url.rstrip('/')}/{slug}/"
 
 
-def build_site_config(config: Config, site: SiteEntry, defaults: dict[str, Any]) -> dict[str, Any]:
-    data: dict[str, Any] = dict(_substitute(defaults, {"name": site.name, "slug": site.slug}))
+def build_site_config(
+    config: Config,
+    defaults: dict[str, Any],
+    *,
+    name: str,
+    slug: str,
+    description: str | None = None,
+) -> dict[str, Any]:
+    data: dict[str, Any] = dict(_substitute(defaults, {"name": name, "slug": slug}))
     project: dict[str, Any] = dict(data.get("project", {}))
-    project["site_name"] = site.name
-    if site.description is not None:
-        project["site_description"] = site.description
-    if url := site_url(config.zensical.base_url, site.slug):
+    project["site_name"] = name
+    if description is not None:
+        project["site_description"] = description
+    if url := site_url(config.zensical.base_url, slug):
         project["site_url"] = url
     project["docs_dir"] = "docs"
     project["site_dir"] = "site"

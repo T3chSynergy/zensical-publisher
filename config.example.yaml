@@ -15,9 +15,14 @@ publish:
   # Frühere Versionen je Website (für Rollback), Ordner unter root
   releases_dir: _releases
   keep_releases: 3
+  # webconfig: Lesegruppen als web.config (IIS-URL-Autorisierung) in jede Website
+  # none: keine Zugriffsregeln erzeugen (Rechte anders geregelt)
+  access: webconfig
 
-# runtime:
-#   work_dir: work            # Arbeitsordner (relativ zu dieser Datei)
+# runtime:                    # Pfade relativ zu dieser Datei
+#   work_dir: work            # Arbeitsordner (Kopie der Quelle und Build)
+#   state_dir: state          # Fingerabdrücke und Sperrdatei
+#   log_dir: logs             # Logdateien, täglich rotiert, 30 Tage
 
 defaults:
   # Datei- und Ordnernamen, die nicht veröffentlicht werden (* und ? erlaubt)
@@ -27,13 +32,20 @@ defaults:
   strict: false               # true: Warnungen (tote Links, fehlende Bilder) blockieren
 
 sites:
+  # Modus "folder" (Vorgabe): ein Ordner wird genau eine Website
   - name: "Vertrieb – Handbuch"
     path: \\fs01\Wissen\Vertrieb
     slug: vertrieb
     description: "Handbuch des Vertriebs mit Prozessen und Vorlagen"
+    # Gruppen mit Leserecht; weglassen = alle angemeldeten Benutzer
+    read_groups: ["FIRMA\\Wissen-Vertrieb-Lesen"]
 
-  - name: "Technik"
+  # Modus "subfolders": jeder Unterordner der 1. Ebene wird eine eigene Website
+  - name: "Technik – {subfolder}"
     path: \\fs01\Wissen\Technik
-    slug: technik
+    mode: subfolders
+    slug: "technik-{subfolder}"   # Vorgabe: der Ordnername in Kleinbuchstaben
+    exclude: ["_Archiv", "Vorlagen"]
+    read_groups: ["FIRMA\\Wissen-Technik-Lesen"]
     strict: true
     # enabled: false          # vorübergehend nicht veröffentlichen

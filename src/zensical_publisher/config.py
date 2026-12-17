@@ -25,6 +25,20 @@ class ConfigError(Exception):
 
 class Mode(StrEnum):
     FOLDER = "folder"
+    """Der Ordner wird genau eine Website."""
+    SUBFOLDERS = "subfolders"
+    """Jeder Unterordner der ersten Ebene wird eine eigene Website."""
+
+
+class Access(StrEnum):
+    WEBCONFIG = "webconfig"
+    """Lesegruppen als ``web.config`` mit IIS-URL-Autorisierung in jede Website schreiben."""
+    NONE = "none"
+    """Keine Zugriffsregeln erzeugen (z. B. Rechte per NTFS oder ein anderer Webserver)."""
+
+
+SUBFOLDER = "{subfolder}"
+GROUP_PATTERN = r"^[^,<>\"&]+$"
 
 
 class _Strict(BaseModel):
@@ -44,11 +58,16 @@ class PublishSettings(_Strict):
     releases_dir: str = "_releases"
     keep_releases: Annotated[int, Field(ge=1, le=50)] = 3
     """Wie viele frühere Versionen je Website für ein Rollback liegen bleiben."""
+    access: Access = Access.WEBCONFIG
 
 
 class RuntimeSettings(_Strict):
     work_dir: Path = Path("work")
     """Arbeitsordner für Kopie der Quelle und Build (wird bei jedem Lauf neu befüllt)."""
+    state_dir: Path = Path("state")
+    """Zustand (Fingerabdrücke) und Sperrdatei."""
+    log_dir: Path = Path("logs")
+    """Logdateien (JSON-Zeilen, täglich rotiert)."""
 
 
 class Defaults(_Strict):
@@ -66,8 +85,14 @@ class SiteEntry(_Strict):
     path: Path
     """Quellordner auf dem Fileserver."""
     mode: Mode = Mode.FOLDER
-    slug: Annotated[str, Field(pattern=SLUG_PATTERN)]
-    """Ordner- und URL-Name der Website unter der IIS-Site."""
+    slug: str | None = None
+    """Ordner- und URL-Name der Website. Pflicht bei ``folder``; bei ``subfolders`` optional
+    mit ``{subfolder}`` (Vorgabe: der Unterordnername, in Kleinbuchstaben)."""
+    exclude: tuple[str, ...] = ()
+    """Nur ``subfolders``: Unterordner, die keine Website werden (``*`` und ``?`` erlaubt)."""
+    read_groups: tuple[Annotated[str, Field(pattern=GROUP_PATTERN)], ...] = ()
+    """Gruppen mit Leserecht (z. B. ``FIRMA\\Wissen-Vertrieb-Lesen``); leer = alle
+    angemeldeten Benutzer."""
     description: str | None = None
     ignore: tuple[str, ...] | None = None
     max_delete_ratio: Annotated[float, Field(ge=0, le=1)] | None = None
@@ -76,10 +101,35 @@ class SiteEntry(_Strict):
     enabled: bool = True
 
     @model_validator(mode="after")
-    def _slug_not_reserved(self) -> Self:
-        if self.slug in RESERVED_SLUGS:
-            raise ValueError(f"slug '{self.slug}' ist reserviert")
+    def _check_mode(self) -> Self:
+        if self.mode is Mode.FOLDER:
+            if self.slug is None:
+                raise ValueError("slug fehlt (Pflicht im Modus folder)")
+            if SUBFOLDER in self.name or SUBFOLDER in self.slug:
+                raise ValueError("{subfolder} gibt es nur im Modus subfolders")
+            if self.exclude:
+                raise ValueError("exclude gibt es nur im Modus subfolders")
+            check_slug(self.slug)
+        else:
+            if SUBFOLDER not in self.name:
+                raise ValueError("name braucht {subfolder} im Modus subfolders")
+            if self.slug is not None:
+                if SUBFOLDER not in self.slug:
+                    raise ValueError("slug braucht {subfolder} im Modus subfolders")
+                check_slug(self.slug.replace(SUBFOLDER, "x"))
         return self
+
+    def slug_template(self) -> str:
+        return self.slug if self.slug is not None else SUBFOLDER
+
+
+def check_slug(slug: str) -> None:
+    if not re.match(SLUG_PATTERN, slug):
+        raise ValueError(
+            f"slug '{slug}': nur Kleinbuchstaben, Ziffern und '-', höchstens 64 Zeichen"
+        )
+    if slug in RESERVED_SLUGS:
+        raise ValueError(f"slug '{slug}' ist reserviert")
 
 
 class Config(_Strict):
@@ -94,12 +144,18 @@ class Config(_Strict):
         seen_slugs: dict[str, str] = {}
         seen_names: set[str] = set()
         for site in self.sites:
+            if site.slug is None or site.mode is Mode.SUBFOLDERS:
+                continue
             if site.slug in seen_slugs:
                 raise ValueError(
                     f"slug '{site.slug}' doppelt ('{seen_slugs[site.slug]}' und '{site.name}')"
                 )
             seen_slugs[site.slug] = site.name
             if site.name.casefold() in seen_names:
+                raise ValueError(f"name '{site.name}' doppelt")
+            seen_names.add(site.name.casefold())
+        for site in self.sites:
+            if site.mode is Mode.SUBFOLDERS and site.name.casefold() in seen_names:
                 raise ValueError(f"name '{site.name}' doppelt")
             seen_names.add(site.name.casefold())
         if self.publish.releases_dir in seen_slugs:
@@ -160,7 +216,11 @@ def parse_config(data: object, base_dir: Path) -> Config:
             "publish": config.publish.model_copy(
                 update={"root": _resolve(base_dir, config.publish.root)}
             ),
-            "runtime": RuntimeSettings(work_dir=_resolve(base_dir, config.runtime.work_dir)),
+            "runtime": RuntimeSettings(
+                work_dir=_resolve(base_dir, config.runtime.work_dir),
+                state_dir=_resolve(base_dir, config.runtime.state_dir),
+                log_dir=_resolve(base_dir, config.runtime.log_dir),
+            ),
             "sites": tuple(
                 s.model_copy(update={"path": _resolve(base_dir, s.path)}) for s in config.sites
             ),

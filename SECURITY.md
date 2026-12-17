@@ -28,7 +28,8 @@ ausschließlich auf dem Branch `main`.
   Autoren.
 - **Zugriff je Website.** Lesegruppen gelten immer für eine ganze Website, weil
   ihr Suchindex den Text aller Seiten enthält. Fehlt die Zugriffsregel, ist die
-  Website gesperrt, nicht offen.
+  Website gesperrt, nicht offen. Eine `web.config` aus der Quelle wird nie
+  übernommen; frühere Versionen sind nicht abrufbar.
 - **Pfade bleiben im Bereich.** Dateilisten und Links dürfen nicht aus dem
   Bereichsordner herausführen.
 - **Protokolle ohne Inhalte.** Logs enthalten Pfade und Status, keine

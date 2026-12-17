@@ -46,6 +46,14 @@ Fileserver (SMB)                 zensical-publisher                          IIS
 | `folder` | Ein Ordner wird genau eine Website. |
 | `subfolders` | Jeder Unterordner der ersten Ebene wird eine eigene Website. Neue Ordner werden automatisch zu neuen Websites. |
 
+Im Modus `subfolders` braucht `name` den Platzhalter `{subfolder}`; `slug` ist
+optional (Vorgabe: der Ordnername in Kleinbuchstaben, Umlaute ausgeschrieben, sonst
+`-`, z. B. „Anlage Süd“ → `anlage-sued`), mit eigenem Muster wie
+`technik-{subfolder}`. `exclude` nennt Unterordner, die keine Website werden.
+Verknüpfungen und Ordner aus `ignore` werden übersprungen. Ergeben zwei Ordner
+denselben slug, wird keiner von beiden veröffentlicht (mit Meldung). Ist der
+konfigurierte Ordner nicht erreichbar, bleiben alle seine Websites unverändert.
+
 ## Konfiguration
 
 ```yaml
@@ -58,8 +66,10 @@ publish:
   releases_dir: _releases                  # frühere Versionen je Website
   keep_releases: 3                         # Versionen für Rollback
 
-runtime:
-  work_dir: work                           # Arbeitsordner, relativ zur Konfiguration
+runtime:                                   # relativ zur Konfiguration
+  work_dir: work                           # Arbeitsordner
+  state_dir: state                         # Fingerabdrücke, Sperrdatei
+  log_dir: logs                            # Logdateien
 
 defaults:
   ignore: [".obsidian", ".trash", "*.tmp", "~$*"]
@@ -82,7 +92,7 @@ sites:
 Vollständiges Beispiel mit Kommentaren: [config.example.yaml](../config.example.yaml),
 Vorgaben für Zensical: [zensical.defaults.example.toml](../zensical.defaults.example.toml).
 `site_name`, `site_url`, `docs_dir` und `site_dir` setzt immer der Publisher.
-`read_groups`, der Modus `subfolders` und `_site.yml` kommen mit späteren Schritten.
+`_site.yml` kommt mit einem späteren Schritt.
 
 Regeln, die `validate` prüft: `slug` aus Kleinbuchstaben, Ziffern und `-`, nicht
 reserviert (`_releases`, `_vorschau`, `assets`, `search`) und eindeutig; Namen
@@ -126,35 +136,76 @@ Alternativ kann der Publisher direkt auf dem Webserver laufen und lokal schreibe
 
 ## Zugriffsschutz
 
-Jeder Bereich hat `read_groups`. Der Publisher erzeugt daraus bei jedem Build eine
-`web.config` mit IIS-URL-Autorisierung:
+Jeder Eintrag hat `read_groups`. Mit `publish.access: webconfig` (Vorgabe) schreibt
+der Publisher daraus bei jedem Build eine `web.config` mit IIS-URL-Autorisierung in
+die Website:
 
 ```xml
 <configuration>
   <system.webServer>
     <security>
       <authorization>
+        <clear />
         <add accessType="Allow" roles="FIRMA\Wissen-Vertrieb-Lesen" />
       </authorization>
+      <requestFiltering>
+        <hiddenSegments>
+          <add segment=".publisher-release.json" />
+        </hiddenSegments>
+      </requestFiltering>
     </security>
   </system.webServer>
 </configuration>
 ```
 
-- Die Regeln sind versioniert, im Portal sichtbar und wechseln beim Umschalten
-  zusammen mit dem Inhalt.
-- In der Wurzel der Site entfernt der Admin einmalig die Standardregel „alle
-  dürfen“. Fehlt in einem Bereich die `web.config`, ist er gesperrt, nicht offen.
-  Der Publisher prüft vor dem Umschalten, dass sie vorhanden und gültig ist.
+- Ohne `read_groups` steht dort `users="*"`: alle angemeldeten Benutzer (anonyme
+  Anmeldung ist an der Site aus).
+- `<clear />` macht die Regel unabhängig von der Wurzel der Site: Auch wenn dort
+  versehentlich „alle dürfen“ steht, gilt für die Website nur ihre eigene Regel.
+- Die Regeln sind versioniert, wechseln beim Umschalten zusammen mit dem Inhalt und
+  gehören zum Vergleich: Ändern sich nur die Gruppen, wird trotzdem veröffentlicht.
+- Vor dem Umschalten prüft der Publisher, dass die `web.config` vorhanden und
+  gültig ist und eine Leseregel enthält.
+- Eine `web.config` aus der Quelle wird **nie** übernommen (mit Warnung), damit
+  Autoren keine Zugriffsregeln aushebeln können.
+- `_releases/web.config` sperrt die früheren Versionen über `hiddenSegments`
+  (HTTP 404). Eine Deny-Regel würde nicht reichen, weil das `<clear />` in den
+  Versionen geerbte Autorisierungsregeln entfernt.
 - Schutz gilt immer für eine ganze Website: Ihr Suchindex enthält den Text aller
   Seiten.
-- Der Baustein, der Rechte setzt, ist austauschbar. Falls NTFS-Rechte nötig
-  werden, setzt eine zweite Umsetzung sie auf jeden neuen Versionsordner.
+- Der Baustein `access` ist austauschbar. Falls NTFS-Rechte nötig werden, setzt
+  eine zweite Umsetzung sie auf jeden neuen Versionsordner. `access: none` schaltet
+  das Erzeugen ab.
 
 Einmalig am IIS: Rollendienst „URL-Autorisierung“ installieren; an der Site
 Windows-Authentifizierung an, anonyme Authentifizierung aus; NTFS nur grob
 (Domänen-Benutzer lesen, Dienstkonto des Publishers schreibt); Wurzel-`web.config`
-mit der Grundregel „niemand“, `_releases` gesperrt.
+ohne Regel „alle dürfen“. Die Prüfung am echten IIS folgt mit Schritt 6.
+
+## Betrieb: Fingerabdruck, Sperre, Logs, Alarme
+
+- **Fingerabdruck:** Vor dem Kopieren bildet der Publisher je Website einen
+  Fingerabdruck aus Pfad, Größe und Änderungszeit aller Quelldateien (ohne Inhalte
+  zu lesen), den Einstellungen, der Vorgabedatei und den Versionen von Publisher
+  und Zensical. Stimmt er mit dem letzten erfolgreichen Lauf überein und ist noch
+  dieselbe Version ausgeliefert, wird nicht gebaut („Quelle unverändert“). So sind
+  häufige Läufe billig. `run --force` baut trotzdem. Gespeichert wird in
+  `state/state.json`, nur nach erfolgreichem `run` (nicht bei `plan`).
+- **Sperre:** `plan` und `run` nehmen eine Betriebssystem-Sperre auf
+  `state/zensical-publisher.lock`. Ein zweiter Lauf bricht sofort ab (Exit-Code 3).
+  Stirbt ein Prozess, gibt das Betriebssystem die Sperre frei.
+- **Logs:** JSON-Zeilen in `logs/zensical-publisher.log`, täglich rotiert, 30 Tage.
+- **Alarme:** ins Log und unter Windows ins Anwendungsprotokoll (Quelle
+  `zensical-publisher`):
+
+| Ereignis | Bedeutung |
+| --- | --- |
+| 1000 / 1001 / 1002 | Lauf erfolgreich / mit Warnungen / mindestens eine Website nicht veröffentlicht |
+| 1003 | Lauf abgebrochen (Konfiguration fehlerhaft, anderer Lauf aktiv) |
+| 2001 | Löschschutz hat angeschlagen |
+| 2002 | Website fehlgeschlagen (Build, Zugriffsregel, Ziel) |
+| 2003 | Quellordner nicht erreichbar oder Unterordner ungültig |
+| 2005 | Umschalten nicht möglich, stattdessen gespiegelt |
 
 ## Autoren-Werkzeug: Obsidian
 
@@ -217,7 +268,7 @@ Verknüpfungen werden schon beim Kopieren nicht verfolgt. Früher erzeugte Blöc
 | `build` | `zensical build` aufrufen, Warnungen einsammeln |
 | `publish` | Versionsordner, Umschalten, Rollback, Löschschutz |
 | `state`, `runtime`, `logs`, `alerts` | Zustand, Sperre gegen parallele Läufe, Logs, Alarme |
-| `runner`, `cli` | `validate`, `plan`, `run`, `serve`, `new`, `rollback` |
+| `runner`, `cli` | `validate`, `plan`, `run` (später `serve`, `new`, `rollback`) |
 
 Exit-Codes: 0 = alles in Ordnung, 1 = Warnungen, 2 = einzelne Websites nicht
 veröffentlicht, 3 = Lauf abgebrochen.
@@ -239,7 +290,7 @@ Build-Warnungen.
 | 1. Gerüst ✅ | uv-Projekt, CLAUDE.md, CI, Neutralitätsprüfung, Probebau-Test |
 | 2. Kern ✅ | config, stage, siteconfig, build, publish, runner; `validate`, `plan`, `run` für `folder` |
 | 3. Inhalte ✅ | `listfiles` und `obsidian` mit Tests |
-| 4. Robustheit | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
+| 4. Robustheit ✅ | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
 | 5. Vorlage und Blog | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin |
 | 6. Windows-Betrieb | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung) |
 | 7. Portal | Bereiche, Zeitpläne, Veröffentlichen, Vorschau, Rollback, Verlauf |

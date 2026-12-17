@@ -12,6 +12,7 @@ dependencies = [
   "zensical==0.1.6",
   "pydantic>=2.14,<3",
   "pyyaml>=6.0.2,<7",
+  "tomli-w>=1.2,<2",
 ]
 
 [project.scripts]

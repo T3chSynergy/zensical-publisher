@@ -1,0 +1,14 @@
+# Vorgaben für alle Websites (Vorlage für zensical.defaults.toml).
+# Aufbau wie zensical.toml, siehe https://zensical.org/docs/setup/basics/
+# site_name, site_url, docs_dir und site_dir setzt der Publisher je Website.
+# {name} und {slug} werden ersetzt.
+
+[project]
+site_description = "Dokumentation für {name}"
+copyright = "FIRMA"
+
+[project.theme]
+language = "de"
+# Keine Schriften von Google laden (Datenschutz)
+font = false
+features = ["toc.follow"]

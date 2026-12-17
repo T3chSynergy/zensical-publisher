@@ -1,0 +1,39 @@
+# Konfiguration für zensical-publisher. Keine Geheimnisse eintragen!
+# Prüfen mit: zensical-publisher --config config.yaml validate
+# Aufbau und Regeln: docs/architecture.md
+
+zensical:
+  # Vorgaben für alle Websites (Abschnitt [project] wie in zensical.toml).
+  # {name} und {slug} werden je Website ersetzt.
+  defaults_file: zensical.defaults.toml
+  # Adresse der IIS-Site; site_url einer Website ist base_url/slug/
+  base_url: https://wissen.firma.local
+
+publish:
+  # Wurzel der IIS-Site. Je Website entsteht darunter der Ordner <slug>.
+  root: \\web01\wissen
+  # Frühere Versionen je Website (für Rollback), Ordner unter root
+  releases_dir: _releases
+  keep_releases: 3
+
+# runtime:
+#   work_dir: work            # Arbeitsordner (relativ zu dieser Datei)
+
+defaults:
+  # Datei- und Ordnernamen, die nicht veröffentlicht werden (* und ? erlaubt)
+  ignore: [".obsidian", ".trash", ".git", "*.tmp", "~$*", "Thumbs.db", "desktop.ini"]
+  max_delete_ratio: 0.3       # mehr als 30 % der Seiten weg → nicht veröffentlichen
+  delete_guard_min_files: 10  # … sofern mindestens 10 Seiten wegfallen würden
+  strict: false               # true: Warnungen (tote Links, fehlende Bilder) blockieren
+
+sites:
+  - name: "Vertrieb – Handbuch"
+    path: \\fs01\Wissen\Vertrieb
+    slug: vertrieb
+    description: "Handbuch des Vertriebs mit Prozessen und Vorlagen"
+
+  - name: "Technik"
+    path: \\fs01\Wissen\Technik
+    slug: technik
+    strict: true
+    # enabled: false          # vorübergehend nicht veröffentlichen

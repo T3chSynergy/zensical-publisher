@@ -52,23 +52,24 @@ def test_connect_ohne_datei(tmp_path: Path) -> None:
 
 
 def test_bereiche_werden_einzeln_geprueft(db: Path, tmp_path: Path) -> None:
+    q = (tmp_path / "quelle").as_posix()  # absolut, auch unter Windows
     config = parse_config(
         {
             "publish": {"root": "web"},
             "portal": {"database": str(db)},
-            "sites": [{"name": "Vertrieb", "path": "/quelle/vertrieb", "slug": "vertrieb"}],
+            "sites": [{"name": "Vertrieb", "path": f"{q}/vertrieb", "slug": "vertrieb"}],
         },
         tmp_path,
     )
     with portal.connect(db) as conn:
         ok = add_area(
-            conn, "Technik", "/quelle/technik", read_groups=["FIRMA\\Wissen-Technik-Lesen"],
+            conn, "Technik", f"{q}/technik", read_groups=["FIRMA\\Wissen-Technik-Lesen"],
             edit_groups=["FIRMA\\Wissen-Technik-Bearbeiten"], strict=1,
         )  # fmt: skip
-        add_area(conn, "Doppelt", "/quelle/anders", slug="vertrieb")
-        add_area(conn, "Innen", "/quelle/vertrieb/unter")
-        add_area(conn, "Kaputt", "/quelle/kaputt", read_groups="[nicht json")
-        add_area(conn, "Aus", "/quelle/aus", enabled=0)
+        add_area(conn, "Doppelt", f"{q}/anders", slug="vertrieb")
+        add_area(conn, "Innen", f"{q}/vertrieb/unter")
+        add_area(conn, "Kaputt", f"{q}/kaputt", read_groups="[nicht json")
+        add_area(conn, "Aus", f"{q}/aus", enabled=0)
         areas = portal.merge_areas(config, conn)
     assert [s.name for s in areas.config.sites] == ["Vertrieb", "Technik"]
     technik = areas.config.sites[1]

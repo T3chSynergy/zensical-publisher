@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -220,3 +221,103 @@ def publish(  # noqa: PLR0913 - alle Parameter außer new_site sind benannt
 
     result.pruned = _prune(releases, keep_releases, staging)
     return result
+
+
+@dataclass(frozen=True)
+class Release:
+    id: str
+    published: str | None
+    live: bool
+
+
+def list_releases(root: Path, releases_dir: str, slug: str) -> list[Release]:
+    """Ausgelieferte und frühere Versionen einer Website, neueste zuerst."""
+    live = root / slug
+    found = []
+    if live.is_dir():
+        marker = read_marker(live)
+        found.append(Release(marker.get("release", "?"), marker.get("published"), live=True))
+    releases = root / releases_dir / slug
+    if releases.is_dir():
+        for path in sorted(releases.iterdir(), key=lambda p: p.name, reverse=True):
+            if path.is_dir() and not path.name.endswith(NEW_SUFFIX):
+                marker = read_marker(path)
+                found.append(Release(path.name, marker.get("published"), live=False))
+    return found
+
+
+@dataclass(frozen=True)
+class RollbackResult:
+    release_id: str
+    previous_release: str
+
+
+def rollback(
+    *,
+    root: Path,
+    slug: str,
+    releases_dir: str,
+    release_id: str | None = None,
+    prepare: Callable[[Path], None] | None = None,
+) -> RollbackResult:
+    """Schaltet ``root/slug`` auf eine frühere Version zurück (zwei Umbenennungen).
+
+    Ohne ``release_id`` die neueste frühere Version. Die bisher ausgelieferte Version
+    wandert in den Versionsordner und steht damit selbst für ein Zurückschalten bereit.
+    ``prepare`` bekommt den Ordner der früheren Version vor dem Umschalten (z. B. um die
+    Zugriffsregel auf den heutigen Stand zu bringen).
+    """
+    live = root / slug
+    releases = root / releases_dir / slug
+    candidates = [r for r in list_releases(root, releases_dir, slug) if not r.live]
+    if not candidates:
+        raise PublishError(f"Keine frühere Version von '{slug}' vorhanden")
+    if release_id is None:
+        chosen = candidates[0].id
+    elif release_id in {r.id for r in candidates}:
+        chosen = release_id
+    else:
+        known = ", ".join(r.id for r in candidates)
+        raise PublishError(
+            f"Version '{release_id}' von '{slug}' gibt es nicht (vorhanden: {known})"
+        )
+    source = releases / chosen
+    if not (source / "index.html").is_file():
+        raise PublishError(f"Version '{chosen}' ist unvollständig (index.html fehlt)")
+    if prepare is not None:
+        prepare(source)
+    if not live.exists():
+        source.rename(live)
+        return RollbackResult(chosen, "")
+    current = read_marker(live).get("release") or f"vor-{chosen}"
+    archived = _unique(releases / current)
+    try:
+        live.rename(archived)
+    except OSError as exc:
+        raise PublishError(
+            f"Zurückschalten nicht möglich (Datei gesperrt?), Website unverändert: {exc}"
+        ) from exc
+    try:
+        source.rename(live)
+    except OSError as exc:
+        archived.rename(live)
+        raise PublishError(f"Zurückschalten fehlgeschlagen, Website unverändert: {exc}") from exc
+    return RollbackResult(chosen, archived.name)
+
+
+def replace_dir(new: Path, target: Path) -> None:
+    """Ersetzt ``target`` durch eine Kopie von ``new`` (für die Vorschau, ohne Versionen)."""
+    staging = _unique(target.with_name(target.name + NEW_SUFFIX))
+    old = target.with_name(target.name + ".alt")
+    shutil.rmtree(old, ignore_errors=True)
+    try:
+        shutil.copytree(new, staging)
+        if target.exists():
+            target.rename(old)
+        staging.rename(target)
+    except OSError:
+        shutil.rmtree(staging, ignore_errors=True)
+        if old.exists() and not target.exists():
+            old.rename(target)
+        raise
+    shutil.rmtree(old, ignore_errors=True)

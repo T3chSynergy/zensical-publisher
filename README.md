@@ -48,6 +48,12 @@ zensical-publisher new \\fs01\wissen\vertrieb --name Vertrieb   # neuer Bereich
 | `validate` | Konfiguration prüfen und zusammenfassen; zeigt die Websites aus `subfolders` und meldet nicht erreichbare Quellordner |
 | `plan [--site NAME]` | Bauen und mit der veröffentlichten Website vergleichen, ohne etwas zu ändern |
 | `run [--site NAME] [--allow-mass-delete] [--force]` | Bauen und veröffentlichen (Versionsordner und Umschalten); unveränderte Quellen werden übersprungen, außer mit `--force` |
+| `preview --site NAME` | Vorschau unter `/_vorschau/<slug>/` bauen; sichtbar nur für `edit_groups` und `portal.preview_groups` |
+| `rollback --site NAME [--release ID]` | Website auf eine frühere Version zurückschalten (Vorgabe: die vorige); bleibt online, bis sich die Quelle ändert |
+| `releases --site SLUG` | Ausgelieferte und vorrätige Versionen einer Website |
+| `run --queued [--wait SEK]` | Aufträge aus dem Portal abarbeiten (veröffentlichen, Vorschau, Rollback) |
+| `portal init-db` | Portal-Datenbank anlegen oder auf den Stand bringen |
+| `portal check-scheduler` | Wächter: meldet (Ereignis 2010), wenn die Zeitsteuerung des Portals steht oder Aufträge liegen bleiben |
 | `new ZIEL --name NAME [--blog]` | Neuen Bereich aus der Vorlage anlegen (Startseite, Hilfeseiten für Autoren, Obsidian-Einstellungen); schreibt nur in einen neuen oder leeren Ordner und zeigt den Eintrag für `config.yaml` |
 | `migrate-blog QUELLE ZIEL` | Blog aus dem Vorgängerprojekt aufs Blog-Plugin von Zensical umstellen; das Ergebnis entsteht als Kopie in `ZIEL`, die Quelle bleibt unverändert |
 | `info` | Versionen von zensical-publisher, Zensical und Python |

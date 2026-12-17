@@ -42,6 +42,7 @@ class EventId(IntEnum):
     BUILD_WARNINGS = 2004
     PUBLISH_FALLBACK = 2005
     SITE_INVALID = 2006
+    SCHEDULER_PROBLEM = 2010
 
 
 @dataclass(frozen=True)

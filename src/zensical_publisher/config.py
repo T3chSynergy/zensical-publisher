@@ -72,6 +72,13 @@ class RuntimeSettings(_Strict):
     """Logdateien (JSON-Zeilen, täglich rotiert)."""
 
 
+class PortalSettings(_Strict):
+    database: Path
+    """``portal.db`` des Portals: Bereiche, Aufträge, Zeitpläne, Verlauf."""
+    preview_groups: tuple[Annotated[str, Field(pattern=GROUP_PATTERN)], ...] = ()
+    """Gruppen, die jede Vorschau sehen dürfen (z. B. die Admins des Portals)."""
+
+
 class Defaults(_Strict):
     ignore: tuple[str, ...] = DEFAULT_IGNORE
     """Datei- und Ordnernamen (``*``, ``?``), die nicht mitveröffentlicht werden."""
@@ -95,6 +102,8 @@ class SiteEntry(_Strict):
     read_groups: tuple[Annotated[str, Field(pattern=GROUP_PATTERN)], ...] = ()
     """Gruppen mit Leserecht (z. B. ``FIRMA\\Wissen-Vertrieb-Lesen``); leer = alle
     angemeldeten Benutzer."""
+    edit_groups: tuple[Annotated[str, Field(pattern=GROUP_PATTERN)], ...] = ()
+    """Gruppen der Bearbeiter: dürfen die Vorschau sehen (und im Portal veröffentlichen)."""
     description: str | None = None
     ignore: tuple[str, ...] | None = None
     max_delete_ratio: Annotated[float, Field(ge=0, le=1)] | None = None
@@ -139,6 +148,7 @@ class Config(_Strict):
     publish: PublishSettings
     runtime: RuntimeSettings = RuntimeSettings()
     defaults: Defaults = Defaults()
+    portal: PortalSettings | None = None
     sites: tuple[SiteEntry, ...] = ()
 
     @model_validator(mode="after")
@@ -224,6 +234,13 @@ def parse_config(data: object, base_dir: Path) -> Config:
                 work_dir=_resolve(base_dir, config.runtime.work_dir),
                 state_dir=_resolve(base_dir, config.runtime.state_dir),
                 log_dir=_resolve(base_dir, config.runtime.log_dir),
+            ),
+            "portal": (
+                config.portal.model_copy(
+                    update={"database": _resolve(base_dir, config.portal.database)}
+                )
+                if config.portal
+                else None
             ),
             "sites": tuple(
                 s.model_copy(update={"path": _resolve(base_dir, s.path)}) for s in config.sites

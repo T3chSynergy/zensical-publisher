@@ -65,7 +65,9 @@ def build_site_config(  # noqa: PLR0913 - alles nach * sind benannte Angaben je 
     description: str | None = None,
     blog: bool = False,
     scripts: tuple[str, ...] = (),
+    url_path: str | None = None,
 ) -> dict[str, Any]:
+    """``url_path``: Pfad unter ``base_url``, falls nicht der slug (z. B. für die Vorschau)."""
     without_blog, blog_settings = blog_plugin.plugin_config(defaults)
     data: dict[str, Any] = dict(_substitute(without_blog, {"name": name, "slug": slug}))
     project: dict[str, Any] = dict(data.get("project", {}))
@@ -78,7 +80,7 @@ def build_site_config(  # noqa: PLR0913 - alles nach * sind benannte Angaben je 
     project["site_name"] = name
     if description is not None:
         project["site_description"] = description
-    if url := site_url(config.zensical.base_url, slug):
+    if url := site_url(config.zensical.base_url, url_path or slug):
         project["site_url"] = url
     project["docs_dir"] = "docs"
     project["site_dir"] = "site"

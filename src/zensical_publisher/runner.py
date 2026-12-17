@@ -4,15 +4,16 @@ veröffentlichen."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, TextIO
 
 from zensical_publisher import __version__, access, blog, content, mermaid
 from zensical_publisher.alerts import Alert, Alerter, EventId, RecordingAlerter, Severity
 from zensical_publisher.build import run_build
-from zensical_publisher.config import Config, SiteEntry
+from zensical_publisher.config import Access, Config, SiteEntry
 from zensical_publisher.discovery import Problem, Target, discover
 from zensical_publisher.exitcodes import ExitCode
 from zensical_publisher.obsidian import check_settings
@@ -24,12 +25,21 @@ from zensical_publisher.publish import (
     new_release_id,
     publish,
     read_marker,
+    replace_dir,
+    rollback,
 )
-from zensical_publisher.siteconfig import build_site_config, load_defaults, write_site_config
+from zensical_publisher.siteconfig import (
+    build_site_config,
+    load_defaults,
+    site_url,
+    write_site_config,
+)
 from zensical_publisher.stage import StageError, stage
 from zensical_publisher.state import SiteState, StateStore, fingerprint
 
 log = logging.getLogger("zensical_publisher.runner")
+
+PREVIEW_DIR = "_vorschau"
 
 
 class Status(StrEnum):
@@ -38,6 +48,8 @@ class Status(StrEnum):
     UNCHANGED = "unverändert"
     GUARDED = "Löschschutz"
     FAILED = "fehlgeschlagen"
+    PREVIEWED = "Vorschau aktualisiert"
+    ROLLED_BACK = "zurückgeschaltet"
 
 
 @dataclass
@@ -48,6 +60,8 @@ class SiteResult:
     message: str = ""
     warnings: list[str] = field(default_factory=list)
     diff: Diff | None = None
+    entry: str | None = None
+    """Name des Eintrags (bei ``subfolders`` mit ``{subfolder}``)."""
 
     @property
     def failed(self) -> bool:
@@ -63,6 +77,8 @@ class Options:
     """Auch bauen, wenn sich die Quelle seit dem letzten Lauf nicht geändert hat."""
     site: str | None = None
     """Nur diese Website bzw. diesen Eintrag (Name oder slug)."""
+    preview: bool = False
+    """Vorschau bauen (``_vorschau/<slug>/``, nur für Bearbeiter), nichts veröffentlichen."""
 
 
 class UnknownSiteError(Exception):
@@ -74,24 +90,33 @@ def _matches(wanted: str, *names: str | None) -> bool:
 
 
 class Runner:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - Rückmeldewege für Portal-Aufträge sind benannt
         self,
         config: Config,
         options: Options,
         out: TextIO,
         alerter: Alerter | None = None,
         state: StateStore | None = None,
+        *,
+        cancel: Callable[[], bool] | None = None,
+        progress: Callable[[str], None] | None = None,
     ) -> None:
         self.config = config
         self.options = options
         self.out = out
         self.alerter: Alerter = alerter or RecordingAlerter()
         self.state = state or StateStore(config.runtime.state_dir)
+        self.cancel = cancel or (lambda: False)
+        self.progress = progress
+        self.cancelled = False
+        """Wurde der Lauf auf Wunsch abgebrochen (nur zwischen zwei Websites)?"""
 
     def _log(self, slug: str, text: str, level: int = logging.INFO) -> None:
         self.out.write(f"[{slug}] {text}\n")
         self.out.flush()
         log.log(level, text, extra={"site": slug})
+        if self.progress is not None:
+            self.progress(f"{slug}: {text}")
 
     def _alert(self, severity: Severity, event: EventId, message: str, site: str) -> None:
         self.alerter.send(Alert(severity, event, message, site))
@@ -126,7 +151,15 @@ class Runner:
             self._alert(Severity.ERROR, EventId.SOURCE_UNREACHABLE, problem.message, problem.label)
             results.append(SiteResult(problem.label, None, Status.FAILED, problem.message))
         for target in targets:
-            result = self.run_target(target, defaults)
+            if self.cancel():
+                self.cancelled = True
+                self._log(target.slug, "Abgebrochen auf Wunsch, übrige Websites unverändert")
+                break
+            if self.options.preview:
+                result = self.preview_target(target, defaults)
+            else:
+                result = self.run_target(target, defaults)
+            result.entry = target.entry.name
             self._report(result)
             results.append(result)
         return results
@@ -152,7 +185,13 @@ class Runner:
             )
         )
 
-    def _prepare_work(self, target: Target, defaults: dict[str, Any], warnings: list[str]) -> int:
+    def _prepare_work(
+        self,
+        target: Target,
+        defaults: dict[str, Any],
+        warnings: list[str],
+        url_path: str | None = None,
+    ) -> int:
         """Quelle kopieren, Obsidian und Dateilisten aufbereiten, zensical.toml schreiben."""
         work = self.config.runtime.work_dir / target.slug
         self._log(target.slug, f"Quelle einlesen: {target.path}")
@@ -181,6 +220,7 @@ class Runner:
             description=target.entry.description,
             blog=has_blog,
             scripts=scripts,
+            url_path=url_path,
         )
         write_site_config(work / "zensical.toml", site_config)
         return staged.files
@@ -273,6 +313,125 @@ class Runner:
         if published.previous_release:
             msg += f" (vorher {published.previous_release})"
         return result(Status.PUBLISHED, msg, diff)
+
+    def preview_groups(self, entry: SiteEntry) -> tuple[str, ...]:
+        extra = self.config.portal.preview_groups if self.config.portal else ()
+        return tuple(dict.fromkeys((*entry.edit_groups, *extra)))
+
+    def preview_target(self, target: Target, defaults: dict[str, Any]) -> SiteResult:
+        """Baut die Website nach ``_vorschau/<slug>/``; nur Bearbeiter dürfen sie sehen.
+
+        Ohne Löschschutz und Fingerabdruck, Warnungen verhindern die Vorschau nicht.
+        """
+        cfg, slug = self.config, target.slug
+        warnings: list[str] = []
+
+        def result(status: Status, message: str = "") -> SiteResult:
+            return SiteResult(target.name, slug, status, message, warnings)
+
+        groups = self.preview_groups(target.entry)
+        if cfg.publish.access is Access.WEBCONFIG and not groups:
+            return result(
+                Status.FAILED,
+                "Vorschau nicht möglich: keine Bearbeitergruppen (edit_groups) und keine "
+                "portal.preview_groups eingetragen",
+            )
+        url_path = f"{PREVIEW_DIR}/{slug}"
+        try:
+            self._prepare_work(target, defaults, warnings, url_path=url_path)
+        except (StageError, OSError) as exc:
+            return result(Status.FAILED, str(exc))
+        self._log(slug, "Vorschau bauen")
+        build = run_build(cfg.runtime.work_dir / slug, strict=False)
+        warnings += [str(w) for w in build.warnings]
+        if not build.ok:
+            return result(
+                Status.FAILED, f"Build fehlgeschlagen (Exit-Code {build.exit_code})\n{build.tail()}"
+            )
+        site_out = cfg.runtime.work_dir / slug / "site"
+        previews = cfg.publish.root / PREVIEW_DIR
+        try:
+            access.prepare_site(cfg.publish.access, site_out, groups)
+            access.verify_site(cfg.publish.access, site_out)
+            access.prepare_previews(cfg.publish.access, previews)
+            replace_dir(site_out, previews / slug)
+        except (access.AccessError, OSError) as exc:
+            return result(Status.FAILED, f"Vorschau nicht abgelegt: {exc}")
+        where = site_url(cfg.zensical.base_url, url_path) or str(previews / slug)
+        return result(Status.PREVIEWED, f"Vorschau unter {where}")
+
+    def rollback(self, release: str | None) -> SiteResult:
+        """Schaltet eine Website auf eine frühere Version zurück.
+
+        Die Zugriffsregel kommt dabei aus dem heutigen Eintrag (nicht aus der alten
+        Version). Der Fingerabdruck der Quelle wird gespeichert: Der nächste Lauf baut
+        erst wieder, wenn sich die Quelle ändert.
+        """
+        targets, problems = self.select()
+        if problems:
+            raise UnknownSiteError(problems[0].message)
+        if len(targets) != 1:
+            names = ", ".join(t.slug for t in targets) or "keine"
+            raise UnknownSiteError(f"Rollback braucht genau eine Website (gefunden: {names})")
+        target = targets[0]
+        cfg, entry, slug = self.config, target.entry, target.slug
+        warnings: list[str] = []
+
+        def prepare(site_dir: Path) -> None:
+            access.prepare_site(cfg.publish.access, site_dir, entry.read_groups)
+            access.verify_site(cfg.publish.access, site_dir)
+
+        try:
+            done = rollback(
+                root=cfg.publish.root,
+                slug=slug,
+                releases_dir=cfg.publish.releases_dir,
+                release_id=release,
+                prepare=prepare,
+            )
+        except (PublishError, access.AccessError, OSError) as exc:
+            failed = SiteResult(target.name, slug, Status.FAILED, str(exc), warnings)
+            failed.entry = entry.name
+            self._report(failed)
+            return failed
+        defaults = load_defaults(cfg.zensical.defaults_file)
+        ignore = cfg.site_value(entry, "ignore")
+        try:
+            fp = fingerprint(target.path, ignore, self._settings_key(entry, defaults))
+        except OSError as exc:
+            fp = ""
+            warnings.append(f"Quelle nicht lesbar ({exc}): der nächste Lauf baut neu")
+        self.state.set(slug, SiteState(fp, done.release_id))
+        msg = f"Version {done.release_id} ist wieder online"
+        if done.previous_release:
+            msg += f" (bisherige Version als {done.previous_release} aufbewahrt)"
+        self._log(slug, msg)
+        ok = SiteResult(target.name, slug, Status.ROLLED_BACK, msg, warnings, entry=entry.name)
+        return ok
+
+
+SUMMARY = {
+    ExitCode.OK: (Severity.INFO, EventId.RUN_OK, "Lauf erfolgreich"),
+    ExitCode.WARNINGS: (Severity.WARNING, EventId.RUN_WARNINGS, "Lauf mit Warnungen"),
+    ExitCode.PARTIAL_FAILURE: (
+        Severity.ERROR,
+        EventId.RUN_FAILED,
+        "Mindestens eine Website wurde nicht veröffentlicht",
+    ),
+}
+
+
+def summarize(results: Sequence[SiteResult], code: ExitCode) -> str:
+    counts: dict[str, int] = {}
+    for r in results:
+        counts[str(r.status)] = counts.get(str(r.status), 0) + 1
+    detail = ", ".join(f"{n} {status}" for status, n in sorted(counts.items()))
+    return f"{SUMMARY[code][2]}: {detail or 'keine Website'}"
+
+
+def summary_alert(results: Sequence[SiteResult], code: ExitCode) -> Alert:
+    severity, event, _ = SUMMARY[code]
+    return Alert(severity, event, summarize(results, code))
 
 
 def exit_code(results: Sequence[SiteResult]) -> ExitCode:

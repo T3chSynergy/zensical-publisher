@@ -206,6 +206,8 @@ ohne Regel „alle dürfen“. Die CI prüft das an einem echten IIS (siehe [bet
 | 2002 | Website fehlgeschlagen (Build, Zugriffsregel, Ziel) |
 | 2003 | Quellordner nicht erreichbar oder Unterordner ungültig |
 | 2005 | Umschalten nicht möglich, stattdessen gespiegelt |
+| 2006 | Bereich aus dem Portal fehlerhaft, wird nicht veröffentlicht |
+| 2010 | Zeitsteuerung des Portals steht oder Aufträge bleiben liegen (Wächter) |
 
 ## Autoren-Werkzeug: Obsidian
 
@@ -321,20 +323,86 @@ bleibt die Direktive stehen, damit Hilfeseiten sie als Beispiel zeigen können.
 | `build` | `zensical build` aufrufen, Warnungen einsammeln |
 | `publish` | Versionsordner, Umschalten, Rollback, Löschschutz |
 | `state`, `runtime`, `logs`, `alerts` | Zustand, Sperre gegen parallele Läufe, Logs, Alarme |
-| `runner`, `cli` | `validate`, `plan`, `run`, `new`, `migrate-blog` (später `serve`, `rollback`) |
+| `portal`, `jobqueue`, `history`, `watchdog` | Portal-Datenbank, Aufträge (`run --queued`), Verlauf, Wächter der Zeitsteuerung |
+| `runner`, `cli` | `validate`, `plan`, `run`, `preview`, `rollback`, `releases`, `portal`, `new`, `migrate-blog` |
 
 Exit-Codes: 0 = alles in Ordnung, 1 = Warnungen, 2 = einzelne Websites nicht
 veröffentlicht, 3 = Lauf abgebrochen.
 
 ## Portal
 
-Ein eigenes Portal (ASP.NET Core im IIS mit Windows-Anmeldung, SQLite), getrennt
-vom Portal von owui-folder-sync: Das Dienstkonto des Publishers braucht
-Schreibrechte auf dem Webserver, das von owui-folder-sync nicht, und zwei Projekte
-sollen keine Datenbank teilen. Gleiche Technik, gleiches Layout, gleiche Rollen
-(Admin, Bearbeiter je Bereich). Funktionen: Bereiche und Lesegruppen pflegen,
-Zeitpläne, „Jetzt veröffentlichen“, Vorschau, Rollback, Verlauf mit
+Ein eigenes Portal (ASP.NET Core mit Windows-Anmeldung, SQLite), getrennt vom
+Portal von owui-folder-sync: Das Dienstkonto des Publishers braucht Schreibrechte
+auf dem Webserver, das von owui-folder-sync nicht, und zwei Projekte sollen keine
+Datenbank teilen. Es läuft als eigene Anwendung mit eigenem App-Pool in derselben
+IIS-Site wie das Portal von owui-folder-sync. Gleiche Technik, gleiches Layout,
+gleiche Rollen (Admin, Bearbeiter je Bereich). Funktionen: Bereiche und Gruppen
+pflegen, Zeitpläne, „Jetzt veröffentlichen“, Vorschau, Rollback, Verlauf mit
 Build-Warnungen.
+
+### Portal-Datenbank
+
+`portal.db` (SQLite, WAL) liegt im Datenordner. Portal und Publisher teilen sich die
+Datei mit fester Aufgabenteilung:
+
+| Tabelle | schreibt | Inhalt |
+| --- | --- | --- |
+| `areas` | Portal | Bereiche, Felder wie ein Eintrag unter `sites:` (dazu `edit_groups`) |
+| `schedules` | Portal | Zeitpläne: Uhrzeit, Wochentage, alle Websites oder ein Bereich |
+| `jobs` | Portal legt an, Publisher setzt Status | Aufträge `run`, `preview`, `rollback` |
+| `runs`, `run_sites` | Publisher | Verlauf je Lauf und Website, mit Warnungen und Änderungen |
+| `audit`, `meta` | Portal | wer hat was geändert; Lebenszeichen der Zeitsteuerung |
+
+Das Schema steht in `src/zensical_publisher/portal_schema.sql`;
+`zensical-publisher portal init-db` legt es an oder hebt es an (`PRAGMA
+user_version`). In `config.yaml` schaltet der Abschnitt `portal:` das ein:
+
+```yaml
+portal:
+  database: portal.db
+  preview_groups: ["FIRMA\\Wissen-Admins"]   # sehen jede Vorschau
+```
+
+Bereiche aus dem Portal kommen zu den Einträgen aus `config.yaml` dazu. Jeder
+Bereich wird einzeln geprüft (Felder, doppelte Namen und slugs, überlappende
+Ordner); ein fehlerhafter Bereich wird gemeldet (Ereignis 2006) und nicht
+veröffentlicht, die übrigen laufen. Jeder Lauf kommt in den Verlauf, auch einer aus
+der Aufgabenplanung.
+
+### Aufträge
+
+Das Portal legt einen Auftrag an und startet `zensical-publisher run --queued` als
+eigenen Prozess unter dem Dienstkonto. Der Prozess holt die Sperre (wartet bis zu
+einer Stunde auf einen laufenden Lauf), markiert liegengebliebene Aufträge als
+abgebrochen und arbeitet die Warteschlange ab. Gleiche Aufträge, die zusammen
+warten, werden einmal erledigt. Während des Laufs steht der grobe Stand in
+`jobs.message`. „Abbrechen“ im Portal setzt den Status `cancelling`; der Lauf
+hört vor der nächsten Website auf.
+
+### Vorschau
+
+`preview` baut eine Website nach `/_vorschau/<slug>/`, ohne Löschschutz und ohne
+sie zu veröffentlichen; Warnungen verhindern die Vorschau nicht. Die `web.config`
+der Vorschau lässt nur `edit_groups` des Bereichs und `portal.preview_groups` zu,
+der Ordner `_vorschau` selbst ist für alle gesperrt. Ohne Bearbeitergruppen gibt es
+keine Vorschau (sonst wäre unveröffentlichter Inhalt für alle lesbar).
+
+### Rollback
+
+`rollback` schaltet mit zwei Umbenennungen auf eine frühere Version aus
+`_releases` zurück; die bisherige Version bleibt dort für den Weg zurück. Die
+`web.config` kommt aus dem heutigen Eintrag, damit geänderte Lesegruppen auch für
+die alte Version gelten. Danach speichert der Publisher den Fingerabdruck der
+Quelle: Die zurückgeschaltete Version bleibt online, bis sich die Quelle ändert.
+
+### Zeitsteuerung
+
+Wie bei owui-folder-sync: Die Zeitsteuerung läuft im Portal (App-Pool mit
+`AlwaysRunning`, ohne Leerlauf-Timeout). Sie legt fällige Aufträge an, startet
+`run --queued` und schreibt ein Lebenszeichen in `meta`. Eine geplante Aufgabe ruft
+regelmäßig `portal check-scheduler` auf. Der Wächter meldet Ereignis 2010, wenn das
+Lebenszeichen älter als 15 Minuten ist (obwohl Zeitpläne eingeschaltet sind) oder
+ein Auftrag länger als 30 Minuten wartet.
 
 ## Umsetzung in Schritten
 
@@ -346,5 +414,5 @@ Build-Warnungen.
 | 4. Robustheit ✅ | discovery mit `subfolders`, Fingerabdruck, Sperre, Logs, Alarme, `access` |
 | 5. Vorlage und Blog ✅ | neutrale Obsidian-Vorlage, `new`, Blog über das native Plugin, `migrate-blog` |
 | 6. Windows-Betrieb ✅ | `deploy/windows` (Installation, Dienstkonto, Aufgabenplanung, IIS-Einrichtung, Mermaid), Abnahme-Skripte, Windows-CI mit echtem IIS; siehe [betrieb-windows.md](betrieb-windows.md) |
-| 7. Portal | Bereiche, Zeitpläne, Veröffentlichen, Vorschau, Rollback, Verlauf |
+| 7. Portal | 7a ✅ Publisher-Seite: `portal.db`, Aufträge, Vorschau, Rollback, Verlauf, Wächter; 7b Portal-App; 7c Installation und CI |
 | 8. Umstieg | Import vorhandener Bereiche, Parallelbetrieb, Altlösung abschalten |

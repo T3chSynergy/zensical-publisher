@@ -28,6 +28,13 @@ publish:
 #   state_dir: state          # Fingerabdrücke und Sperrdatei
 #   log_dir: logs             # Logdateien, täglich rotiert, 30 Tage
 
+# Mit Portal: Bereiche, Aufträge und Verlauf liegen in dieser SQLite-Datei.
+# Bereiche aus dem Portal kommen zu den Einträgen unter sites: dazu.
+# portal:
+#   database: portal.db
+#   # dürfen jede Vorschau sehen (zusätzlich zu den edit_groups des Bereichs)
+#   preview_groups: ["FIRMA\\Wissen-Admins"]
+
 defaults:
   # Datei- und Ordnernamen, die nicht veröffentlicht werden (* und ? erlaubt)
   ignore: [".obsidian", ".trash", ".git", "*.tmp", "~$*", "Thumbs.db", "desktop.ini"]
@@ -43,6 +50,8 @@ sites:
     description: "Handbuch des Vertriebs mit Prozessen und Vorlagen"
     # Gruppen mit Leserecht; weglassen = alle angemeldeten Benutzer
     read_groups: ["FIRMA\\Wissen-Vertrieb-Lesen"]
+    # Bearbeiter: sehen die Vorschau unter /_vorschau/vertrieb/
+    edit_groups: ["FIRMA\\Wissen-Vertrieb-Bearbeiten"]
 
   # Modus "subfolders": jeder Unterordner der 1. Ebene wird eine eigene Website
   - name: "Technik – {subfolder}"

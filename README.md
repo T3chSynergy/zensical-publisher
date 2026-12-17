@@ -60,6 +60,7 @@ zensical-publisher new \\fs01\wissen\vertrieb --name Vertrieb   # neuer Bereich
 | `new ZIEL --name NAME [--blog]` | Neuen Bereich aus der Vorlage anlegen (Startseite, Hilfeseiten für Autoren, Obsidian-Einstellungen); schreibt nur in einen neuen oder leeren Ordner und zeigt den Eintrag für `config.yaml` |
 | `import PROJEKTE --plan DATEI` | Bereiche der Vorgängerlösung lesen und einen Plan (JSON) schreiben ([docs/umstieg.md](docs/umstieg.md)) |
 | `import --apply DATEI` | geprüften Plan übernehmen: Bereiche ausgeschaltet im Portal anlegen |
+| `compare --old-root ORDNER [--plan DATEI]` | Parallelbetrieb: Seiten, Anhänge und Verweise des neuen Stands mit dem alten vergleichen |
 | `migrate-blog QUELLE ZIEL` | Blog aus dem Vorgängerprojekt aufs Blog-Plugin von Zensical umstellen; das Ergebnis entsteht als Kopie in `ZIEL`, die Quelle bleibt unverändert |
 | `info` | Versionen von zensical-publisher, Zensical und Python |
 

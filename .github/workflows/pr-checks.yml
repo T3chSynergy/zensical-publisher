@@ -543,6 +543,55 @@ jobs:
           Write-Host "Portal: $row"
           if ($row -notmatch '^handbuch 0 .*Wissen-Vertrieb-Lesen') { throw "Bereich im Portal: $row" }
 
+      - name: Umstieg - Parallelbetrieb im Unterpfad einer bestehenden Site
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module WebAdministration
+          # Bestehende Site der alten Lösung: anonym erreichbar, eigene Rechte, eigener App-Pool
+          $alt = 'C:\zp-ci\alt-site'
+          New-Item -ItemType Directory -Path $alt -Force | Out-Null
+          Set-Content -LiteralPath "$alt\index.html" -Value 'Alt'
+          Copy-Item -Recurse "$env:WEB_ROOT\vertrieb" "$alt\Vertrieb"   # alter Stand eines Bereichs
+          New-WebAppPool -Name 'Alt' | Out-Null
+          New-Website -Name 'Alt' -PhysicalPath $alt -ApplicationPool 'Alt' -Port 8098 | Out-Null
+          $sddl = (Get-Acl $alt).Sddl
+
+          foreach ($i in 1, 2) {
+            & ./deploy/windows/Install-ZpParallel.ps1 -SiteName 'Alt' -PublisherAccount ".\$env:SVC_USER" `
+              -ShareName 'alt-neu'
+          }
+          # Site und ihr Ordner bleiben unverändert
+          if ((Get-Acl $alt).Sddl -ne $sddl) { throw 'Rechte auf dem Ordner der Site geändert.' }
+          $root = Invoke-WebRequest 'http://localhost:8098/' -UseBasicParsing
+          if ($root.Content.Trim() -ne 'Alt') { throw 'Startseite der Site geändert.' }
+
+          # Neuer Stand unter _neu (hier kopiert statt gebaut), Zugriffsschutz per HTTP
+          Copy-Item -Recurse "$env:WEB_ROOT\vertrieb", "$env:WEB_ROOT\offen" "$alt\_neu"
+          function New-Cred([string] $User, [string] $Secret) {
+            $secure = ConvertTo-SecureString $Secret -AsPlainText -Force
+            New-Object Management.Automation.PSCredential "$env:COMPUTERNAME\$User", $secure
+          }
+          & ./deploy/windows/Test-ZpIisSite.ps1 -SiteName 'Alt/_neu' -BaseUrl 'http://localhost:8098/_neu' `
+            -Slug vertrieb -AllowedCredential (New-Cred 'zp-leser' $env:LESER_PASSWORD) `
+            -DeniedCredential (New-Cred 'zp-andere' $env:ANDERE_PASSWORD)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Vergleich alt/neu: vertrieb gleich, offen ohne alten Ordner
+          $env:PYTHONUTF8 = '1'
+          $exe = 'C:\Program Files\zensical-publisher\venv\Scripts\zensical-publisher.exe'
+          $cfg = Join-Path $env:RUNNER_TEMP 'parallel.yaml'
+          [IO.File]::WriteAllText($cfg, "publish:`n  root: $alt\_neu`n")
+          $report = @(& $exe --config $cfg compare --old-root $alt)
+          $report | Write-Host
+          if (-not ($report -match '^\[OK\] vertrieb')) { throw 'Vergleich: vertrieb nicht OK' }
+          if (-not ($report -match '^\[pr.fen\] offen: kein alter Ordner')) { throw 'Vergleich: offen fehlt' }
+
+          # Nach dem Umschalten: Einstellungen für den Unterpfad wieder entfernen
+          & ./deploy/windows/Install-ZpParallel.ps1 -SiteName 'Alt' -ShareName 'alt-neu' -Remove
+          $anon = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location 'Alt/_neu' `
+            -Filter 'system.webServer/security/authentication/anonymousAuthentication' -Name enabled
+          if (-not $anon.Value) { throw 'Einstellungen für _neu nicht entfernt.' }
+
       - name: Logs bei Fehlern
         if: failure()
         run: |

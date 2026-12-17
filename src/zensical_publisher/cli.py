@@ -12,7 +12,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TextIO
 
-from zensical_publisher import __version__, history, legacy_import, portal
+from zensical_publisher import __version__, compare, history, legacy_import, portal
 from zensical_publisher.alerts import (
     Alert,
     Alerter,
@@ -146,6 +146,15 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument(
         "--apply", type=Path, metavar="DATEI", help="geprüften Plan ins Portal übernehmen"
     )
+    cmp_ = sub.add_parser(
+        "compare",
+        help="Parallelbetrieb: neuen Stand (publish.root) mit den alten Ordnern vergleichen",
+    )
+    cmp_.add_argument("--old-root", type=Path, metavar="ORDNER", help="Wurzel der alten Site")
+    cmp_.add_argument(
+        "--plan", type=Path, metavar="DATEI", help="Plan von 'import' (alte Zielordner je slug)"
+    )
+    cmp_.add_argument("--site", metavar="SLUG", help="nur diese Website")
     new = sub.add_parser("new", help="neuen Bereich aus der Vorlage anlegen")
     new.add_argument("ziel", type=Path, help="neuer oder leerer Ordner")
     new.add_argument("--name", required=True, help="Titel des Bereichs")
@@ -383,6 +392,21 @@ def cmd_import(config: Config, args: argparse.Namespace, out: TextIO) -> ExitCod
     return ExitCode.WARNINGS if counts["Problem"] else ExitCode.OK
 
 
+def cmd_compare(config: Config, args: argparse.Namespace, out: TextIO) -> ExitCode:
+    if args.old_root is None and args.plan is None:
+        raise ConfigError("--old-root oder --plan angeben")
+    targets = compare.old_targets(args.plan) if args.plan is not None else {}
+    results = compare.compare(config.publish.root, args.old_root, targets, args.site)
+    if not results:
+        out.write(f"Keine Websites unter {config.publish.root}\n")
+        return ExitCode.WARNINGS
+    for line in compare.report(results):
+        out.write(line + "\n")
+    bad = sum(not r.ok for r in results)
+    out.write(f"{len(results)} Website(s), {bad} zu prüfen\n")
+    return ExitCode.WARNINGS if bad else ExitCode.OK
+
+
 def cmd_queued(config: Config, wait: float, out: TextIO, alerter: Alerter) -> ExitCode:
     if config.portal is None:
         raise ConfigError("'run --queued' braucht den Abschnitt 'portal' in der Konfiguration")
@@ -396,6 +420,7 @@ def dispatch(config: Config, args: argparse.Namespace, out: TextIO, alerter: Ale
         "validate": lambda: cmd_validate(config, out),
         "portal": lambda: cmd_portal(config, args, out, alerter),
         "import": lambda: cmd_import(config, args, out),
+        "compare": lambda: cmd_compare(config, args, out),
         "releases": lambda: cmd_releases(config, args.site, out),
         "rollback": lambda: cmd_rollback(config, args.site, args.release, out, alerter),
     }

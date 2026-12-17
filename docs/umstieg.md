@@ -6,7 +6,7 @@ kopiert das Ergebnis in die IIS-Site. Den Zugriff regeln dort NTFS-Rechte auf de
 Zielordnern. Der Umstieg läuft in drei Teilen:
 
 1. **Import** der Bereiche ins Portal, mit Vorschlägen für die Gruppen (dieser Abschnitt).
-2. **Parallelbetrieb** in einem Unterpfad der bestehenden Site und Vergleich (folgt).
+2. **Parallelbetrieb** in einem Unterpfad der bestehenden Site und Vergleich.
 3. **Umschalten** auf die alten Adressen, mit Rückweg (folgt).
 
 ## Import
@@ -66,3 +66,53 @@ Einträge, die schon im Plan stehen, bleiben (außer mit `-Force`).
 **Übernehmen:** `--apply` legt alle Bereiche mit Status `neu` **ausgeschaltet** im
 Portal an, ganz oder gar nicht: Ist ein Eintrag ungültig, wird nichts angelegt.
 Danach jeden Bereich im Portal prüfen und erst im Parallelbetrieb einschalten.
+
+## Parallelbetrieb
+
+Der Publisher veröffentlicht zunächst in einen Unterpfad der bestehenden Site,
+zum Beispiel `https://wissen.firma.local/_neu/vertrieb/`. Die alte Lösung läuft
+unverändert weiter und bedient die bisherigen Adressen.
+
+**Webserver** (als Admin):
+
+```powershell
+.\Install-ZpParallel.ps1 -SiteName wissen -PublisherAccount 'FIRMA\gmsa-publisher$' -ShareName 'wissen-neu$'
+```
+
+Das Skript legt nur den Ordner `_neu` im Ordner der Site an und stellt nur diesen
+Unterpfad ein: Windows-Anmeldung, Dateien liest der Anwendungspool der Site,
+frühere Versionen nicht abrufbar. Ordner, Rechte und Einstellungen der Site
+bleiben, wie sie sind. Wer eine neue Website lesen darf, regelt deren `web.config`
+(aus `read_groups`), unabhängig von den NTFS-Rechten der alten Ordner.
+
+**Publisher** (`config.yaml`):
+
+```yaml
+zensical:
+  base_url: https://wissen.firma.local/_neu
+publish:
+  root: \\web01\wissen-neu$
+```
+
+Dann die importierten Bereiche im Portal einschalten und veröffentlichen.
+
+**Prüfen:**
+
+```powershell
+# Zugriffsschutz per HTTP
+.\Test-ZpIisSite.ps1 -SiteName 'wissen/_neu' -BaseUrl 'https://wissen.firma.local/_neu' -Slug vertrieb `
+    -DeniedCredential (Get-Credential 'FIRMA\test-ohne-recht')
+
+# Inhalte: alter Ordner gegen neuen Stand
+& $zp compare --old-root '\\web01\wissen' --plan C:\Temp\bereiche.json
+```
+
+`compare` liest nur. Je Website zeigt es die Zahl der Seiten und Anhänge alt und
+neu, Seiten und Anhänge des alten Stands, die im neuen fehlen, und Verweise im
+neuen Stand, die ins Leere zeigen. Den alten Ordner einer Website findet es über
+den Plan (`old_target`), sonst unter `--old-root` mit dem slug als Namen. Was
+Zensical und der Publisher selbst erzeugen (`assets`, `search`, `web.config` …),
+zählt nicht. Fehlende Seiten nach `migrate-blog` sind erwartbar (neue Adressen der
+Beiträge).
+
+Exit-Code 0: alles gleich; 1: mindestens eine Website prüfen.

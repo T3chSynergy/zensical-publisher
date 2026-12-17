@@ -38,7 +38,10 @@ def test_vorgaben_und_ueberschreiben(tmp_path: Path) -> None:
         (base(slug="_releases"), "slug"),
         (base(slug="assets"), "reserviert"),
         (base(farbe="blau"), "farbe"),
-        (base(mode="subfolders"), "mode"),
+        (base(mode="ordner"), "mode"),
+        (base(mode="subfolders"), "subfolder"),
+        (base(exclude=["x"]), "exclude"),
+        (base(read_groups=["A, B"]), "read_groups"),
         ({"sites": []}, "publish"),
     ],
 )
@@ -93,5 +96,18 @@ def test_datei_fehlt_oder_kaputt(tmp_path: Path) -> None:
 def test_beispielkonfiguration_ist_gueltig() -> None:
     root = Path(__file__).resolve().parents[1]
     cfg = load_config(root / "config.example.yaml")
-    assert [s.slug for s in cfg.sites] == ["vertrieb", "technik"]
+    assert [s.slug for s in cfg.sites] == ["vertrieb", "technik-{subfolder}"]
     assert cfg.zensical.defaults_file == root / "zensical.defaults.toml"
+
+
+def test_unterordner_eintrag(tmp_path: Path) -> None:
+    data = base(name="Technik – {subfolder}", mode="subfolders", exclude=["_Archiv"])
+    del data["sites"][0]["slug"]  # type: ignore[index]
+    site = parse_config(data, tmp_path).sites[0]
+    assert site.slug_template() == "{subfolder}"
+    with pytest.raises(ConfigError, match="slug braucht"):
+        parse_config(base(name="T {subfolder}", mode="subfolders", slug="technik"), tmp_path)
+    cfg = parse_config(
+        base(name="T {subfolder}", mode="subfolders", slug="t-{subfolder}"), tmp_path
+    )
+    assert cfg.sites[0].slug_template() == "t-{subfolder}"

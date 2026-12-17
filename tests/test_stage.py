@@ -53,3 +53,10 @@ def test_quelle_fehlt_oder_leer(tmp_path: Path) -> None:
     write(tmp_path / "leer" / ".obsidian" / "app.json", "{}")
     with pytest.raises(StageError, match="leer"):
         stage(tmp_path / "leer", tmp_path / "work", DEFAULT_IGNORE)
+
+
+def test_web_config_der_autoren_wird_nicht_uebernommen(source: Path, tmp_path: Path) -> None:
+    write(source / "grundlagen" / "Web.Config", "<configuration/>")
+    result = stage(source, tmp_path / "work", ())
+    assert result.blocked == ["grundlagen/Web.Config"]
+    assert not (tmp_path / "work" / "grundlagen" / "Web.Config").exists()

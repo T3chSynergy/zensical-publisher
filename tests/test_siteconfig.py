@@ -39,7 +39,9 @@ def test_vorgaben_eintrag_und_pfade(tmp_path: Path) -> None:
         },
         tmp_path,
     )
-    data = build_site_config(cfg, cfg.sites[0], load_defaults(cfg.zensical.defaults_file))
+    data = build_site_config(
+        cfg, load_defaults(cfg.zensical.defaults_file), name="Vertrieb", slug="vertrieb"
+    )
     target = tmp_path / "zensical.toml"
     write_site_config(target, data)
     project = tomllib.loads(target.read_text(encoding="utf-8"))["project"]
@@ -60,7 +62,7 @@ def test_beschreibung_aus_eintrag(tmp_path: Path) -> None:
         },
         tmp_path,
     )
-    project = build_site_config(cfg, cfg.sites[0], {})["project"]
+    project = build_site_config(cfg, {}, name="A", slug="a", description="Handbuch")["project"]
     assert project["site_description"] == "Handbuch"
     assert "site_url" not in project
 

@@ -47,6 +47,7 @@ def site_web_config(read_groups: Sequence[str]) -> str:
         "      </authorization>\n"
         "      <requestFiltering>\n"
         "        <hiddenSegments>\n"
+        f"          <remove segment={quoteattr(MARKER)} />\n"
         f"          <add segment={quoteattr(MARKER)} />\n"
         "        </hiddenSegments>\n"
         "      </requestFiltering>\n"
@@ -61,6 +62,8 @@ def releases_web_config(releases_dir: str) -> str:
 
     Über ``hiddenSegments`` statt einer Deny-Regel: Die ``web.config`` in den Versionen
     leert mit ``<clear />`` geerbte Autorisierungsregeln, aber keine ``hiddenSegments``.
+    ``<remove>`` vor ``<add>``: Steht derselbe Eintrag schon auf Ebene der Site
+    (``Install-ZpIisSite.ps1``), wäre ein doppelter Eintrag ein Fehler 500.
     """
     return (
         HEADER + "<!-- Frühere Versionen sind für niemanden abrufbar (HTTP 404). -->\n"
@@ -69,6 +72,7 @@ def releases_web_config(releases_dir: str) -> str:
         "    <security>\n"
         "      <requestFiltering>\n"
         "        <hiddenSegments>\n"
+        f"          <remove segment={quoteattr(releases_dir)} />\n"
         f"          <add segment={quoteattr(releases_dir)} />\n"
         "        </hiddenSegments>\n"
         "      </requestFiltering>\n"

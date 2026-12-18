@@ -29,7 +29,8 @@
     Optional: Konto, das die Website NICHT lesen darf.
 
 .PARAMETER SiteName
-    Name der IIS-Site für die Prüfung der Einstellungen. Ohne Angabe wird sie übersprungen.
+    Name der IIS-Site für die Prüfung der Einstellungen, im Parallelbetrieb Site und
+    Unterpfad (z. B. "wissen/_neu"). Ohne Angabe wird die Prüfung übersprungen.
 
 .EXAMPLE
     .\Test-ZpIisSite.ps1 -SiteName wissen -BaseUrl 'https://wissen.firma.local' -Slug vertrieb `

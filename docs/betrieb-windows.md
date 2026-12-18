@@ -18,6 +18,7 @@ denselben Zustand wieder her.
 | Publisher-Server | Umstieg: Gruppen für den Import aus den NTFS-Rechten ([umstieg.md](umstieg.md)) | `Get-ZpLegacyGroups.ps1` |
 | Webserver | IIS-Site, Rechte auf dem Ordner, optional Freigabe | `Install-ZpIisSite.ps1` |
 | Webserver | Umstieg: Unterpfad für den Parallelbetrieb in der bestehenden Site | `Install-ZpParallel.ps1` |
+| Webserver | Umstieg: Site umstellen mit Bestandsschutz, Sicherung und Rückweg | `Switch-ZpSite.ps1` |
 | Webserver oder Client | Zugriffsschutz per HTTP prüfen | `Test-ZpIisSite.ps1` |
 
 Publisher und Webserver dürfen derselbe Server sein.

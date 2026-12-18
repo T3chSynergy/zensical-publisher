@@ -592,6 +592,69 @@ jobs:
             -Filter 'system.webServer/security/authentication/anonymousAuthentication' -Name enabled
           if (-not $anon.Value) { throw 'Einstellungen für _neu nicht entfernt.' }
 
+      - name: Umstieg - Site umstellen mit Bestandsschutz und Rückweg
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module WebAdministration
+          function New-Cred([string] $User, [string] $Secret) {
+            $secure = ConvertTo-SecureString $Secret -AsPlainText -Force
+            New-Object Management.Automation.PSCredential "$env:COMPUTERNAME\$User", $secure
+          }
+          function Get-Status([string] $Url, [pscredential] $Cred) {
+            try { (Invoke-WebRequest $Url -Credential $Cred -UseBasicParsing).StatusCode }
+            catch { [int]$_.Exception.Response.StatusCode }
+          }
+          $leser = New-Cred 'zp-leser' $env:LESER_PASSWORD
+          $andere = New-Cred 'zp-andere' $env:ANDERE_PASSWORD
+
+          # Site der alten Lösung: Zugriff per NTFS, Anwendungspool liest als angemeldeter Benutzer
+          $root = 'C:\zp-ci\umstieg'
+          New-Item -ItemType Directory -Path "$root\Handbuch", "$root\Offen" -Force | Out-Null
+          Set-Content "$root\Handbuch\index.html" 'Handbuch'
+          Set-Content "$root\Offen\index.html" 'Offen'
+          New-WebAppPool -Name 'UmstiegAlt' | Out-Null
+          New-Website -Name 'Umstieg' -PhysicalPath $root -ApplicationPool 'UmstiegAlt' -Port 8097 | Out-Null
+          $loc = 'system.webServer/security/authentication'
+          Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location 'Umstieg' `
+            -Filter "$loc/anonymousAuthentication" -Name enabled -Value $false
+          Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location 'Umstieg' `
+            -Filter "$loc/windowsAuthentication" -Name enabled -Value $true
+          $base = @('*S-1-5-32-544:(OI)(CI)F', 'IIS AppPool\UmstiegAlt:(OI)(CI)RX')
+          & icacls.exe $root /inheritance:r /grant:r @base | Out-Null
+          & icacls.exe "$root\Handbuch" /grant 'Wissen-Vertrieb-Lesen:(OI)(CI)RX' | Out-Null
+          & icacls.exe "$root\Offen" /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+          $sddl = (Get-Acl $root).GetSecurityDescriptorSddlForm('Access')
+          $before = @((Get-Status 'http://localhost:8097/Handbuch/' $leser),
+            (Get-Status 'http://localhost:8097/Handbuch/' $andere), (Get-Status 'http://localhost:8097/Offen/' $andere))
+          Write-Host "Vorher: $($before -join ',')"
+          if ($before -join ',' -ne '200,401,200') { throw "Ausgangslage stimmt nicht: $($before -join ',')" }
+
+          # Nur anzeigen, dann umstellen
+          & ./deploy/windows/Switch-ZpSite.ps1 -SiteName 'Umstieg' -PublisherAccount ".\$env:SVC_USER" -Plan
+          if (Test-Path "$root\Handbuch\web.config") { throw '-Plan hat etwas geändert.' }
+          $backup = Join-Path $env:RUNNER_TEMP 'umstieg.json'
+          & ./deploy/windows/Switch-ZpSite.ps1 -SiteName 'Umstieg' -PublisherAccount ".\$env:SVC_USER" -Backup $backup
+          $override = Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location 'Umstieg' `
+            -Filter 'system.webServer/serverRuntime' -Name authenticatedUserOverride
+          if ("$override" -ne 'UseWorkerProcessUser') { throw "Site nicht umgestellt: $override" }
+          Get-Content "$root\Handbuch\web.config" | Write-Host
+          # Bestandsschutz: dieselben Leser wie vorher, jetzt per web.config
+          $after = @((Get-Status 'http://localhost:8097/Handbuch/' $leser),
+            (Get-Status 'http://localhost:8097/Handbuch/' $andere), (Get-Status 'http://localhost:8097/Offen/' $andere))
+          Write-Host "Nachher: $($after -join ',')"
+          if ($after[0] -ne 200 -or $after[1] -notin 401, 403 -or $after[2] -ne 200) {
+            throw "Bestandsschutz greift nicht: $($after -join ',')"
+          }
+
+          # Rückweg
+          & ./deploy/windows/Switch-ZpSite.ps1 -Restore $backup
+          if (Test-Path "$root\Handbuch\web.config") { throw 'Bestandsschutz nicht entfernt.' }
+          $now = (Get-Acl $root).GetSecurityDescriptorSddlForm('Access')
+          if ($now -ne $sddl) { throw 'Rechte nicht wiederhergestellt.' }
+          if ((Get-Item 'IIS:\Sites\Umstieg').applicationPool -ne 'UmstiegAlt') { throw 'Anwendungspool nicht zurück.' }
+          $back = Get-Status 'http://localhost:8097/Handbuch/' $leser
+          if ($back -ne 200) { throw "Nach dem Rückweg: $back" }
+
       - name: Logs bei Fehlern
         if: failure()
         run: |

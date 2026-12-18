@@ -456,7 +456,117 @@ function Get-ZpPowerShellExe {
     Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 }
 
+# Konten, die bei Rechte-Vorschlägen nie übernommen werden (SIDs, damit es auch auf
+# deutschen Servern passt)
+$script:AclSystemSids = @(
+    'S-1-5-18',      # SYSTEM
+    'S-1-5-19',      # Lokaler Dienst
+    'S-1-5-20',      # Netzwerkdienst
+    'S-1-3-0',       # Ersteller-Besitzer
+    'S-1-3-1',       # Erstellergruppe
+    'S-1-5-32-544',  # Administratoren
+    'S-1-5-32-551',  # Sicherungs-Operatoren
+    'S-1-5-32-568',  # IIS_IUSRS
+    'S-1-5-17'       # IUSR
+)
+# Wer hier lesen darf, macht einen Ordner für alle Angemeldeten sichtbar
+$script:AclEveryoneSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545')
+
+function Test-ZpAclRight {
+    <#
+    .SYNOPSIS
+        Gewährt die Regel Lesen ("read") bzw. Schreiben ("write")?
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][System.Security.AccessControl.FileSystemAccessRule] $Rule,
+        [Parameter(Mandatory)][ValidateSet('read', 'write')][string] $Kind
+    )
+    $value = [long]$Rule.FileSystemRights
+    # Generische Rechte stehen auf "nur Unterordner"-Einträgen: GENERIC_ALL, _READ, _WRITE
+    $genericAll = 0x10000000L; $genericRead = 0x80000000L; $genericWrite = 0x40000000L
+    if ($Kind -eq 'read') {
+        return ($value -band 1) -ne 0 -or ($value -band ($genericAll -bor $genericRead)) -ne 0
+    }
+    return ($value -band 2) -ne 0 -or ($value -band ($genericAll -bor $genericWrite)) -ne 0
+}
+
+function Get-ZpAccountKind {
+    <#
+    .SYNOPSIS
+        "group", "user", "everyone" (Domänen-Benutzer) oder "unknown".
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][System.Security.Principal.SecurityIdentifier] $Sid)
+    if ($Sid.Value -match '^S-1-5-21-.+-513$') { return 'everyone' }  # Domänen-Benutzer
+    try {
+        $entry = [adsi]"LDAP://<SID=$($Sid.Value)>"
+        if ($entry.Path -and $entry.Properties['objectClass']) {
+            if (@($entry.Properties['objectClass']) -contains 'group') { return 'group' }
+            return 'user'
+        }
+    }
+    catch {
+        Write-Verbose "Kein AD-Eintrag für $($Sid.Value): $($_.Exception.Message)"
+    }
+    if (Get-Command Get-LocalGroup -ErrorAction SilentlyContinue) {
+        if (Get-LocalGroup -SID $Sid -ErrorAction SilentlyContinue) { return 'group' }
+        if (Get-LocalUser -SID $Sid -ErrorAction SilentlyContinue) { return 'user' }
+    }
+    return 'unknown'
+}
+
+function Get-ZpAclGroup {
+    <#
+    .SYNOPSIS
+        Gruppen mit Lese- bzw. Schreibrecht auf einem Ordner (für Vorschläge und den Bestandsschutz).
+    .DESCRIPTION
+        Übergeht Systemkonten, IIS-Konten und -ExcludeSid. Lesen "Jeder",
+        "Authentifizierte Benutzer", "Benutzer" oder "Domänen-Benutzer", ist Everyone
+        gesetzt. Einzelne Benutzer und Verweigern-Einträge erscheinen nur in Notes.
+    .OUTPUTS
+        Objekt mit Groups (string[]), Everyone (bool), Notes (string[]).
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][string] $Path,
+        [Parameter(Mandatory)][ValidateSet('read', 'write')][string] $Kind,
+        [string[]] $ExcludeSid = @()
+    )
+    $groups = New-Object System.Collections.Generic.List[string]
+    $notes = New-Object System.Collections.Generic.List[string]
+    $everyone = $false
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) {
+        $notes.Add("Rechte nicht lesbar, Ordner fehlt: $Path")
+        return [pscustomobject]@{ Groups = @(); Everyone = $false; Notes = @($notes) }
+    }
+    $acl = Get-Acl -LiteralPath $Path
+    foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+        $sid = [System.Security.Principal.SecurityIdentifier] $rule.IdentityReference
+        if ($script:AclSystemSids -contains $sid.Value -or $ExcludeSid -contains $sid.Value) { continue }
+        if (-not (Test-ZpAclRight -Rule $rule -Kind $Kind)) { continue }
+        try { $name = $sid.Translate([System.Security.Principal.NTAccount]).Value } catch { $name = $sid.Value }
+        if ($name -like 'IIS APPPOOL\*' -or $name -like 'NT SERVICE\*') { continue }
+        if ($rule.AccessControlType -eq 'Deny') {
+            $notes.Add("Verweigern-Eintrag für $name auf $Path (nicht übernommen, bitte prüfen)")
+            continue
+        }
+        $type = if ($script:AclEveryoneSids -contains $sid.Value) { 'everyone' } else { Get-ZpAccountKind -Sid $sid }
+        switch ($type) {
+            'everyone' { $everyone = $true }
+            'user' { $notes.Add("Benutzer $name hat Rechte auf $Path (nur Gruppen werden übernommen)") }
+            default {
+                if ($type -eq 'unknown') { $notes.Add("Typ von $name unbekannt, als Gruppe übernommen") }
+                if (-not $groups.Contains($name)) { $groups.Add($name) }
+            }
+        }
+    }
+    [pscustomobject]@{ Groups = @($groups); Everyone = $everyone; Notes = @($notes) }
+}
 Export-ModuleMember -Function Get-ZpDefault, Write-ZpStep, Write-ZpInfo, Write-ZpOk,
     Assert-ZpAdministrator, Resolve-ZpGmsa, Resolve-ZpPasswordAccount, Resolve-ZpAccount, Set-ZpAcl,
     Grant-ZpBatchLogonRight, Test-ZpBatchLogonRight, Register-ZpTask, Invoke-ZpTaskAndWait,
-    Invoke-ZpNative, Get-ZpPowerShellExe
+    Invoke-ZpNative, Get-ZpPowerShellExe, Test-ZpAclRight, Get-ZpAccountKind, Get-ZpAclGroup

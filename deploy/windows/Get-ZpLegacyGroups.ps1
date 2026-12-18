@@ -55,21 +55,6 @@ $Plan = (Resolve-Path -LiteralPath $Plan).Path
 $data = Get-Content -LiteralPath $Plan -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($data.version -ne 1) { throw "$Plan ist kein Plan von 'zensical-publisher import' (Version 1)." }
 
-# Konten, die nie übernommen werden (SIDs, damit es auch auf deutschen Servern passt)
-$systemSids = @(
-    'S-1-5-18',      # SYSTEM
-    'S-1-5-19',      # Lokaler Dienst
-    'S-1-5-20',      # Netzwerkdienst
-    'S-1-3-0',       # Ersteller-Besitzer
-    'S-1-3-1',       # Erstellergruppe
-    'S-1-5-32-544',  # Administratoren
-    'S-1-5-32-551',  # Sicherungs-Operatoren
-    'S-1-5-32-568',  # IIS_IUSRS
-    'S-1-5-17'       # IUSR
-)
-# Wer hier lesen darf, macht die Website für alle Angemeldeten sichtbar
-$everyoneSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545')
-
 $excluded = @{}
 foreach ($name in $ExcludeAccount) {
     try {
@@ -82,65 +67,10 @@ foreach ($name in $ExcludeAccount) {
     }
 }
 
-function Test-Right([System.Security.AccessControl.FileSystemAccessRule] $Rule, [string] $Kind) {
-    $value = [long]$Rule.FileSystemRights
-    # Generische Rechte stehen auf "nur Unterordner"-Einträgen: GENERIC_ALL, _READ, _WRITE
-    $genericAll = 0x10000000L; $genericRead = 0x80000000L; $genericWrite = 0x40000000L
-    if ($Kind -eq 'read') {
-        return ($value -band 1) -ne 0 -or ($value -band ($genericAll -bor $genericRead)) -ne 0
-    }
-    return ($value -band 2) -ne 0 -or ($value -band ($genericAll -bor $genericWrite)) -ne 0
-}
-
-function Get-AccountKind([System.Security.Principal.SecurityIdentifier] $Sid) {
-    # group, user oder unknown
-    if ($Sid.Value -match '^S-1-5-21-.+-513$') { return 'everyone' }  # Domänen-Benutzer
-    try {
-        $entry = [adsi]"LDAP://<SID=$($Sid.Value)>"
-        if ($entry.Path -and $entry.Properties['objectClass']) {
-            if (@($entry.Properties['objectClass']) -contains 'group') { return 'group' }
-            return 'user'
-        }
-    }
-    catch {
-        Write-Verbose "Kein AD-Eintrag für $($Sid.Value): $($_.Exception.Message)"
-    }
-    if (Get-Command Get-LocalGroup -ErrorAction SilentlyContinue) {
-        if (Get-LocalGroup -SID $Sid -ErrorAction SilentlyContinue) { return 'group' }
-        if (Get-LocalUser -SID $Sid -ErrorAction SilentlyContinue) { return 'user' }
-    }
-    return 'unknown'
-}
-
 function Get-Group([string] $Path, [string] $Kind, [System.Collections.Generic.List[string]] $Notes) {
-    # Gibt @{ Groups = [string[]]; Everyone = [bool] } zurück
-    $result = @{ Groups = New-Object System.Collections.Generic.List[string]; Everyone = $false }
-    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) {
-        $Notes.Add("Rechte nicht lesbar, Ordner fehlt: $Path")
-        return $result
-    }
-    $acl = Get-Acl -LiteralPath $Path
-    foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
-        $sid = [System.Security.Principal.SecurityIdentifier] $rule.IdentityReference
-        if ($systemSids -contains $sid.Value -or $excluded.ContainsKey($sid.Value)) { continue }
-        if (-not (Test-Right -Rule $rule -Kind $Kind)) { continue }
-        try { $name = $sid.Translate([System.Security.Principal.NTAccount]).Value } catch { $name = $sid.Value }
-        if ($name -like 'IIS APPPOOL\*' -or $name -like 'NT SERVICE\*') { continue }
-        if ($rule.AccessControlType -eq 'Deny') {
-            $Notes.Add("Verweigern-Eintrag für $name auf $Path (nicht übernommen, bitte prüfen)")
-            continue
-        }
-        $type = if ($everyoneSids -contains $sid.Value) { 'everyone' } else { Get-AccountKind -Sid $sid }
-        switch ($type) {
-            'everyone' { $result.Everyone = $true }
-            'user' { $Notes.Add("Benutzer $name hat Rechte auf $Path (nur Gruppen werden übernommen)") }
-            default {
-                if ($type -eq 'unknown') { $Notes.Add("Typ von $name unbekannt, als Gruppe übernommen") }
-                if (-not $result.Groups.Contains($name)) { $result.Groups.Add($name) }
-            }
-        }
-    }
-    return $result
+    $found = Get-ZpAclGroup -Path $Path -Kind $Kind -ExcludeSid @($excluded.Keys)
+    foreach ($n in $found.Notes) { $Notes.Add($n) }
+    return $found
 }
 
 Write-ZpStep "Rechte für $(@($data.areas).Count) Bereich(e)"

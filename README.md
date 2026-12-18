@@ -4,15 +4,15 @@ Markdown-Ordner vom Fileserver mit [Zensical](https://zensical.org) zu
 statischen Websites bauen und im IIS veröffentlichen, zeitgesteuert oder auf
 Knopfdruck.
 
-> **Status:** Schritte 1–6 fertig: Websites bauen und sicher veröffentlichen
-> (`folder` und `subfolders`), mit Dateilisten, Obsidian-Übersetzung, Blog,
+> **Status:** Alle Schritte des Fahrplans fertig (1–8). Schritte 1–6: Websites bauen
+> und sicher veröffentlichen (`folder` und `subfolders`), mit Dateilisten, Obsidian-Übersetzung, Blog,
 > Lesegruppen, Fingerabdruck, Sperre, Logs und Alarmen; neue Bereiche aus einer
 > Vorlage anlegen; Installation unter Windows mit IIS
 > ([docs/betrieb-windows.md](docs/betrieb-windows.md)). Schritt 7 fertig: Portal im
 > IIS für Bereiche, Läufe, Vorschau, Rollback und Zeitpläne
-> ([docs/portal.md](docs/portal.md)). Konzept und Fahrplan stehen in
-> [docs/architecture.md](docs/architecture.md); die weiteren Funktionen entstehen
-> Schritt für Schritt in eigenen Pull Requests.
+> ([docs/portal.md](docs/portal.md)). Schritt 8: Umstieg von der Vorgängerlösung mit
+> Import, Parallelbetrieb und Umschalten ([docs/umstieg.md](docs/umstieg.md)).
+> Konzept und Fahrplan stehen in [docs/architecture.md](docs/architecture.md).
 
 ## Worum geht es?
 

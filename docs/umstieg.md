@@ -7,7 +7,7 @@ Zielordnern. Der Umstieg läuft in drei Teilen:
 
 1. **Import** der Bereiche ins Portal, mit Vorschlägen für die Gruppen (dieser Abschnitt).
 2. **Parallelbetrieb** in einem Unterpfad der bestehenden Site und Vergleich.
-3. **Umschalten** auf die alten Adressen, mit Rückweg (folgt).
+3. **Umschalten** auf die alten Adressen, mit Rückweg.
 
 ## Import
 
@@ -116,3 +116,45 @@ zählt nicht. Fehlende Seiten nach `migrate-blog` sind erwartbar (neue Adressen 
 Beiträge).
 
 Exit-Code 0: alles gleich; 1: mindestens eine Website prüfen.
+
+## Umschalten
+
+Wenn `compare` und die Abnahme im Parallelbetrieb passen. Am besten außerhalb der
+Arbeitszeit, Dauer je nach Zahl der Bereiche wenige Minuten.
+
+1. **Alte Lösung anhalten:** ihre geplanten Aufgaben und den Webhook-Workflow
+   ausschalten (nicht löschen, sie sind der Rückweg).
+2. **Blog umstellen** (falls der Plan es meldet): `migrate-blog QUELLE ZIEL` schreibt
+   eine umgestellte Kopie; den Bereich im Portal auf den neuen Ordner zeigen lassen.
+3. **Webserver, erst ansehen, dann umstellen:**
+
+   ```powershell
+   .\Switch-ZpSite.ps1 -SiteName wissen -PublisherAccount 'FIRMA\gmsa-publisher$' -ShareName 'wissen$' -Plan
+   .\Switch-ZpSite.ps1 -SiteName wissen -PublisherAccount 'FIRMA\gmsa-publisher$' -ShareName 'wissen$'
+   ```
+
+   Das Skript sichert Rechte und Einstellungen der Site, gibt jedem Ordner der
+   alten Lösung eine `web.config` mit den Gruppen, die ihn heute per NTFS lesen
+   dürfen (**Bestandsschutz**), stellt die Site mit `Install-ZpIisSite.ps1` um und
+   nimmt die Einstellungen für `_neu` zurück. Ab jetzt liest der Anwendungspool
+   alle Dateien; wer lesen darf, regelt die `web.config` je Ordner. Ordner, für die
+   keine Lesegruppe gefunden wird, sperrt der Bestandsschutz; Dateien direkt in der
+   Site und Ordner mit eigener `web.config` meldet das Skript.
+4. **Publisher:** in `config.yaml` `publish.root` auf die Site (bzw. ihre Freigabe)
+   und `zensical.base_url` auf ihre Adresse setzen, dann `zensical-publisher run
+   --force`. Jeder alte Ordner wird dabei zur Version `vor-…` unter `_releases`;
+   meldet der Löschschutz zu viele entfernte Seiten (etwa nach `migrate-blog`),
+   den Bereich prüfen und mit `--allow-mass-delete` veröffentlichen.
+5. **Prüfen:** `Test-ZpIisSite.ps1` für einige Websites, Stichproben im Browser.
+6. **Aufräumen** nach einigen Tagen: Ordner `_neu` löschen, die alte Lösung
+   abbauen.
+
+### Rückweg
+
+| Fall | Vorgehen |
+| --- | --- |
+| eine Website falsch | im Portal oder mit `rollback --site SLUG --release vor-…` auf den alten Stand |
+| alles zurück | `.\Switch-ZpSite.ps1 -Restore <Sicherung>` stellt Rechte und Einstellungen der Site wieder her und entfernt den Bestandsschutz; dann die alte Lösung einschalten und einmal komplett laufen lassen |
+
+Die Sicherung liegt unter `C:\ProgramData\zensical-publisher\umstieg\` (Name und
+Pfad gibt das Skript aus).

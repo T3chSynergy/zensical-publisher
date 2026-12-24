@@ -9,7 +9,7 @@ requires-python = ">=3.14"
 dependencies = [
   # Zensical ist exakt gepinnt: Ein Update kann die erzeugten Seiten verändern.
   # Dependabot schlägt neue Versionen vor; der Probebau in den Tests prüft sie.
-  "zensical==0.1.6",
+  "zensical==0.1.7",
   "pydantic>=2.14,<3",
   "pyyaml>=6.0.2,<7",
   "tomli-w>=1.2,<2",
